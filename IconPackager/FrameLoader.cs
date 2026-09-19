@@ -22,7 +22,9 @@ namespace PatTech.IconPackager {
 				return Artwork.Key(SvgRenderer.Render(file, frame, size), mask, invert);
 			}
 
-			// TODO: look into SkiaSharp or something to make this multi-platform.
+			// TODO: raster loading, resizing and cropping here go through System.Drawing, which is Windows-only,
+			// as does SvgRenderer (via Svg.NET). Port the imaging layer to a cross-platform backend so the tool
+			// works in multi-platform projects. See TASKS.md.
 			using var source = (Bitmap)Image.FromFile(file);
 			var (rasterMask, rasterInvert) = ResolveKeys(frame, HasAlpha(source));
 			Rectangle? crop = frame.Crop is RectangleF mm ? Rectangle.Round(ToPixels(mm, source)) : null;

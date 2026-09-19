@@ -56,9 +56,15 @@ These affect anyone using the build step, and each is a small change.
 - [ ] **Decide on path validation.** Section names and `source` accept rooted paths and `..`, so a project
   file can read and write anywhere. The docs describe absolute `source` as a feature; if that stays,
   document that output names may also leave the folder, or restrict output names to below the project file.
-- [ ] **Declare Windows support instead of warning about it.** Both projects emit dozens of CA1416
-  warnings. An `[assembly: SupportedOSPlatform("windows")]` on `IcoNet` and the tool states the truth and
-  gives consumers the analyzer warning where it belongs, in their code.
+- [ ] **Make rendering cross-platform.** Everything renders through System.Drawing.Common (raster loading
+  and scaling in `FrameLoader`/`BitmapExt`, the DIB pixel access in `IcoNet`, the montage in `Montage`, the
+  decode in `IconReader`) and through Svg.NET, which itself draws on System.Drawing, so the tool and library
+  run only on Windows. Decision (2026-09-19): make it multi-platform rather than declare the limitation, so
+  a multi-platform project gets a convenience, not a constraint. Approach chosen: two backends behind one
+  interface, System.Drawing on Windows (output unchanged) and SkiaSharp plus Svg.Skia elsewhere. Not
+  scheduled yet; the full design, seam, dependency and packaging impact, SVG caveat, testing and migration
+  order are in [docs/cross-platform-rendering.md](docs/cross-platform-rendering.md). `FrameLoader.cs`
+  carries the pointer TODO.
 - [x] **Apply `mask` and `invert`.** Parsed and validated since the first version, still not used when
   rendering raster frames. `IconPackager/FrameLoader.cs` and `IconPackager/Artwork.cs`.
 - [x] **Give the packages an icon.** `icon/icons.ini` renders `icon.png` and `icon.ico` from `icon/icon.svg`;
