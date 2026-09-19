@@ -20,6 +20,8 @@ namespace PatTech.IconPackager {
 		public const string Unexpected = "IP1005";
 		/// <summary>An icon file could not be read, or is not an icon.</summary>
 		public const string Icon = "IP1006";
+		/// <summary>A section named with <c>--section</c> is in none of the project files given.</summary>
+		public const string Section = "IP1007";
 
 		/// <param name="origin">The file the problem concerns, or the tool name when there is none.</param>
 		/// <param name="line">The 1-based line within <paramref name="origin"/>, or 0 when not applicable.</param>

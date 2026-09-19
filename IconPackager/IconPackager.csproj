@@ -43,7 +43,10 @@
   <ItemGroup>
     <!-- Listed explicitly: items from the SDK's glob carry a RecursiveDir that would nest them as build\build\. -->
     <None Remove="build\**" />
+    <None Remove="buildMultiTargeting\**" />
     <None Include="build\PatTech.IconPackager.props;build\PatTech.IconPackager.targets" Pack="true" PackagePath="build\" />
+    <!-- Imported into the outer build of a multi-targeting consumer, where dotnet pack collects the package icon. -->
+    <None Include="buildMultiTargeting\PatTech.IconPackager.targets" Pack="true" PackagePath="buildMultiTargeting\" />
   </ItemGroup>
 
   <!--

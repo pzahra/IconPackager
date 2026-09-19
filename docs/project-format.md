@@ -4,12 +4,13 @@ An icon project is a plain-text `.ini` file that tells IconPackager which `.ico`
 frames to put in each, and which single-image `.png` files to write alongside them. Run it with:
 
 ```
-IconPackager [--out <folder>] [--montage] [--explode] project.ini [more.ini ...]
+IconPackager [--out <folder>] [--montage] [--explode] [--section <name>] project.ini [more.ini ...]
 ```
 
 Each project file is processed in turn, and its outputs are written next to it, or into the `--out`
-folder, which is created if need be. The other two switches picture the icons built; see
-[Pictures of an icon](#pictures-of-an-icon).
+folder, which is created if need be. `--section <name>` builds only the named section and may be repeated;
+a name that no project file has is reported (IP1007). The montage and explode switches picture the icons
+built; see [Pictures of an icon](#pictures-of-an-icon).
 
 ```ini
 ; Comments start with a semicolon.
@@ -222,6 +223,7 @@ C:\src\app\icons.ini(5): error IP1002: app.ico: 48px frame from logo.svg: Elemen
 | `IP1004` | An output, montage or exploded frame could not be written: missing folder, locked file.                              |
 | `IP1005` | The tool failed with an unexpected exception. The stack trace follows the message.                                   |
 | `IP1006` | An icon file named on the command line, or one just built, could not be read or is not an icon.                      |
+| `IP1007` | A section named with `--section` is in none of the project files given.                                              |
 
 An output written without one of its frames is dated back to 1970, so under `output=newest` it never
 counts as up to date and the failure is reported again on each run until it is fixed.

@@ -1,0 +1,19 @@
+<Project>
+
+  <!--
+    Imported into the OUTER build of a multi-targeting project; the per-framework inner builds import build\
+    instead. dotnet pack gathers the package metadata and files in the outer build, so the package icon has
+    to be declared here as well as in build\. The icon itself is rendered by the inner builds into the
+    framework-independent IconPackagerOutputDir, so by the time the outer build packs it, the file exists.
+    Keep the package-icon lines here in step with build\PatTech.IconPackager.targets.
+  -->
+  <PropertyGroup>
+    <IconPackagerOutputDir Condition="'$(IconPackagerOutputDir)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'icons'))</IconPackagerOutputDir>
+    <PackageIcon Condition="'$(IconPackagerPackageIcon)' != ''">$([System.IO.Path]::GetFileName('$(IconPackagerPackageIcon)'))</PackageIcon>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IconPackagerPackageIcon)' != ''">
+    <None Include="$(IconPackagerOutputDir)$(IconPackagerPackageIcon)" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+</Project>

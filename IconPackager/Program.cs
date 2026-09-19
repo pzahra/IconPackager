@@ -1,11 +1,11 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 
 namespace PatTech.IconPackager {
 	class Program {
-		const string UsageText = "Usage: IconPackager [--out <folder>] [--montage] [--explode] <project.ini | icon.ico> ...";
+		const string UsageText = "Usage: IconPackager [--out <folder>] [--montage] [--explode] [--section <name>] <project.ini | icon.ico> ...";
 
 		/// <summary>
 		/// Builds every project file named on the command line and pictures every icon file named on it:
@@ -34,6 +34,10 @@ namespace PatTech.IconPackager {
 						break;
 					case "--explode":
 						options.Explode = true;
+						break;
+					case "--section":
+						if (++i == args.Length) return Usage("--section needs a name.");
+						(options.Sections ??= new(StringComparer.OrdinalIgnoreCase)).Add(args[i]);
 						break;
 					default:
 						if (args[i].StartsWith('-')) return Usage($"Option not understood: {args[i]}.");
@@ -82,6 +86,8 @@ namespace PatTech.IconPackager {
 			}
 
 			bool ok = true;
+			bool anyProject = false;
+			var matched = options.Sections != null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
 			foreach (var input in inputs) {
 				if (input.EndsWith(".ico", StringComparison.OrdinalIgnoreCase)) {
 					// An icon named by itself gets both pictures; a switch narrows that to one.
@@ -89,16 +95,37 @@ namespace PatTech.IconPackager {
 					ok &= IconInspector.Inspect(input, options.OutputFolder, options.Montage || both, options.Explode || both);
 					continue;
 				}
+
+				anyProject = true;
+				IconProject project;
 				try {
-					ok &= IconProject.FromFile(input, options.OutputFolder).RenderAll(options);
+					project = IconProject.FromFile(input, options.OutputFolder);
 				}
 				catch (IconProjectParseError ex) {
 					Report.Error(input, ex.Line, Report.Project, ex.Message);
 					ok = false;
+					continue;
 				}
 				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
 					Report.Error(input, 0, Report.Project, ex.Message);
 					ok = false;
+					continue;
+				}
+				if (matched != null) {
+					foreach (var output in project.Outputs) {
+						if (options.Sections!.Contains(output.Name)) matched.Add(output.Name);
+					}
+				}
+				ok &= project.RenderAll(options);
+			}
+
+			// A --section that matched nothing anywhere is almost always a typo, so it is worth reporting.
+			if (matched != null && anyProject) {
+				foreach (var name in options.Sections!) {
+					if (!matched.Contains(name)) {
+						Report.Error("IconPackager", 0, Report.Section, $"no section named [{name}] in the project file(s) given");
+						ok = false;
+					}
 				}
 			}
 			return ok ? 0 : 1;

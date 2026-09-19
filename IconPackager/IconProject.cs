@@ -34,6 +34,7 @@ namespace PatTech.IconPackager {
 		public bool RenderAll(Options options) {
 			bool ok = true;
 			foreach (var output in outputs) {
+				if (!options.Wants(output.Name)) continue;
 				if (output.Output == OutputMode.None) {
 					Console.WriteLine($"{output.Name} skipped (output=none)");
 					continue;

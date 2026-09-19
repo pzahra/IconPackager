@@ -120,6 +120,18 @@ namespace PatTech.IconPackager.Tests {
 		}
 
 		[Fact]
+		public void RendersOnlyTheRequestedSections() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "src.png", 32, Color.Green);
+			var project = ProjectParser.Parse(dir.Write("icons.ini", "[a.ico]\n32-true=src.png\n[b.ico]\n32-true=src.png\n"));
+			var options = new Options { Sections = new(System.StringComparer.OrdinalIgnoreCase) { "B.ICO" } };
+
+			Assert.True(project.RenderAll(options));
+			Assert.False(File.Exists(dir.At("a.ico")));
+			Assert.True(File.Exists(dir.At("b.ico")));
+		}
+
+		[Fact]
 		public void RendersAnSvgElementOrTheWholePage() {
 			using var dir = new TempDir();
 			dir.Write("a.svg",

@@ -69,8 +69,16 @@ it by naming it:
 ```
 
 Nothing lands in the source tree: the icons are rebuilt whenever the artwork or `icons.ini` changes,
-skipped when neither has, and removed by `dotnet clean`. Next to each icon is `app.montage.png`, every
-frame on one sheet, for checking what a change to the artwork did.
+skipped when neither has, and removed by `dotnet clean`.
+
+For a package icon, name a generated PNG the same way. The property sets `PackageIcon` and packs the file,
+so the two headline cases are one line each:
+
+```xml
+<PropertyGroup>
+  <IconPackagerPackageIcon>logo-128.png</IconPackagerPackageIcon>
+</PropertyGroup>
+```
 
 ## The build step
 
@@ -78,8 +86,8 @@ The `PatTech.IconPackager` package is a development dependency: it adds one MSBu
 assembly is referenced, nothing is copied to your output folder, and the package does not flow to projects
 that reference yours. Before `CoreCompile` in every project that references it, the target:
 
-- builds every `icons.ini` under the project folder, ignoring `bin` and `obj`, into
-  `obj\<Configuration>\<TargetFramework>\icons\`, with a montage of every frame beside each icon;
+- builds every file named exactly `icons.ini` under the project folder (not every `.ini`), ignoring `bin`
+  and `obj`, into `obj\icons\`;
 - reports problems as build errors that name the `icons.ini` line concerned, so they show in the error list
   and jump to the line;
 - fails the build when any icon could not be built in full. An icon whose remaining frames rendered is
@@ -90,12 +98,20 @@ that reference yours. Before `CoreCompile` in every project that references it, 
 | `<EnableDefaultIconProjects>false</EnableDefaultIconProjects>`       | Stop picking up `icons.ini` files automatically.                  |
 | `<IconProject Include="art\tray.ini" />`                             | Build this project file as well, or instead.                      |
 | `<IconPackagerApplicationIcon>app.ico</IconPackagerApplicationIcon>` | Embed this icon, from the output folder, as the application icon. |
+| `<IconPackagerPackageIcon>logo-128.png</IconPackagerPackageIcon>`    | Set `PackageIcon` to this generated PNG and pack it.             |
+| `<IconPackagerSections>a.ico;b.ico</IconPackagerSections>`          | Build only these sections of the project file(s); omit for all.  |
 | `<IconPackagerOutputDir>$(MSBuildProjectDirectory)\icons\</IconPackagerOutputDir>` | Write the icons somewhere else.                     |
-| `<IconPackagerMontage>false</IconPackagerMontage>`                   | Skip the montages.                                                |
+| `<IconPackagerMontage>true</IconPackagerMontage>`                   | Also write a montage of every frame beside each icon (off by default). |
 
 `IconPackagerOutputDir` is set by the package's targets, after the project file has been read, so a
 project can use it inside a target or in a `Directory.Build.targets`, for a `Content` or `EmbeddedResource`
-item say, but not in its own body. That is why the application icon has a property of its own.
+item say, but not in its own body. That is why the application icon and the package icon have properties of
+their own. The default, `obj\icons\`, is independent of the configuration and the target framework, so it
+resolves the same in the outer build where `dotnet pack` collects files, and a multi-targeting package icon
+works without pinning the path.
+
+When one `icons.ini` is shared by several projects, `IconPackagerSections` lets each build only the
+sections it needs instead of every consumer rendering the whole file.
 
 Rendering uses System.Drawing, so the step only works on Windows and is an error elsewhere. A project
 that also builds on Linux or macOS should condition its `IconProject` items and `EnableDefaultIconProjects`
@@ -105,15 +121,15 @@ The tool can also run by hand, for scripts outside MSBuild or for looking inside
 repository and run:
 
 ```
-IconPackager [--out <folder>] [--montage] [--explode] <icons.ini | app.ico> ...
+IconPackager [--out <folder>] [--montage] [--explode] [--section <name>] <icons.ini | app.ico> ...
 ```
 
-Project files are built, with their outputs next to them or in the `--out` folder. An `.ico` file is
-pictured instead: `--montage` writes `app.montage.png` with every frame on one sheet, `--explode` writes
-each frame as `app.<size>-<depth>.png`, and an icon named with neither gets both. The same two switches
-apply to the icons a project file builds. The exit code is 0 only when everything was built, 1 when a
-project file, frame or icon failed, 2 when the command line was not understood and 3 when the tool itself
-failed.
+Project files are built, with their outputs next to them or in the `--out` folder. `--section <name>`,
+which may repeat, builds only the named sections. An `.ico` file is pictured instead: `--montage` writes
+`app.montage.png` with every frame on one sheet, `--explode` writes each frame as `app.<size>-<depth>.png`,
+and an icon named with neither gets both. The montage and explode switches also apply to the icons a
+project file builds. The exit code is 0 only when everything was built, 1 when a project file, frame or
+icon failed, 2 when the command line was not understood and 3 when the tool itself failed.
 
 ## Project files
 
@@ -184,7 +200,7 @@ Pixels that would invert the screen can be painted a colour of your choice or le
 | Path                                  | Contents                                                                         |
 | ------------------------------------- | -------------------------------------------------------------------------------- |
 | `IconPackager/`                       | The command-line tool. `ProjectParser` reads project files, `IconProject` renders and writes the outputs, `FrameLoader`, `Artwork` and `SvgRenderer` produce each frame, and `IconInspector` and `Montage` picture existing icons. |
-| `IconPackager/build/`                 | The `.props` and `.targets` the package adds to a consuming project.             |
+| `IconPackager/build/`                 | The `.props` and `.targets` the package adds to a consuming project, with `buildMultiTargeting/` for the outer build of a multi-targeting consumer. |
 | `IconPackager/Properties/project.ini` | A sample project file showing the syntax. Its assets are not included.           |
 | `IcoNet/`                             | The library: `IconBuilder` writes `.ico` files, `IconReader` reads them, `BitmapExt` prepares frames. |
 | `IconPackager.Tests/`                 | xunit tests for the parser, rendering, the atomic write and the library.        |
