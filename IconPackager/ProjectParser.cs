@@ -17,7 +17,7 @@ namespace PatTech.IconPackager {
 		// Anchored, so that trailing text or an unknown property is reported rather than passed over, and
 		// case-insensitive on the names; values keep their case, since an element name is one.
 		static readonly Regex rxIcoName = new(@"^\[(.+\.(ico|png))\]$", RegexOptions.IgnoreCase);
-		static readonly Regex rxIcoProp = new(@"^(source|output|pack|(16|24|32|48|64|128|256)-(bw|pal|rgb|true))\s*=\s*(.*)$", RegexOptions.IgnoreCase);
+		static readonly Regex rxIcoProp = new(@"^(source|output|pack|(16|20|24|32|40|48|64|128|256|512)-(bw|pal|rgb|true))\s*=\s*(.*)$", RegexOptions.IgnoreCase);
 		// file|param value|param value...  Values run to the next '|' so element names may contain spaces.
 		static readonly Regex rxIcoParam = new(@"^([^|]+?)\s*(?:\|\s*(use|snip|mask|invert)\s+([^|]+?)\s*)*$", RegexOptions.IgnoreCase);
 		static readonly Regex rxCrop = new(@"^(?:(\d+(?:\.\d+)?)(|mm|in|px)(?:[, ]+|$)){4}$");
@@ -78,6 +78,10 @@ namespace PatTech.IconPackager {
 				var (size, depth) = p == "pack"
 					? (IconSize.S256, IconDepth.True)
 					: ((IconSize)int.Parse(prop.Groups[2].Value, CultureInfo.InvariantCulture), ParseDepth(prop.Groups[3].Value.ToLowerInvariant()));
+				// Icon frames store width in one byte (0 means 256), so an icon caps at 256; a larger size is for .png only.
+				if (ico.Kind == OutputKind.Ico && (int)size > 256) {
+					throw new IconProjectParseError("Parse Error: an icon frame cannot exceed 256 px: " + line, lineNo);
+				}
 				var frame = ParseFrame(v, lineNo);
 				if (ico.Kind == OutputKind.Png && ico.Frames.Count > 0) {
 					// A PNG holds one image, so a second size has nowhere to go; a later line at the same size,

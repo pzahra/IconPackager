@@ -63,8 +63,19 @@ namespace PatTech.IconPackager.Tests {
 		[InlineData("[a.ico]\n32-true=a.png\n[./a.ico]\n16-true=a.png", 3)]
 		[InlineData("[a.ico]\n32-true=a.png\n[A.ICO]\n16-true=a.png", 3)]
 		[InlineData("[a.png]\n48-true=a.png\n32-true=a.png", 3)]
+		[InlineData("[a.ico]\n512-true=a.png", 2)]
 		public void BadLinesAreParseErrorsAtTheirLine(string text, int line) {
 			Assert.Equal(line, Error(text).Line);
+		}
+
+		[Fact]
+		public void AcceptsDpiSizesForIconsAndLargerPngs() {
+			using var dir = new TempDir();
+			var project = Parse(dir, "[a.ico]\n40-true=a.png\n20-true=a.png\n[b.png]\n512-true=a.png\n");
+			var ico = project.Outputs[0];
+			Assert.True(ico.Frames.ContainsKey((IconSize.S40, IconDepth.True)));
+			Assert.True(ico.Frames.ContainsKey((IconSize.S20, IconDepth.True)));
+			Assert.True(project.Outputs[1].Frames.ContainsKey((IconSize.S512, IconDepth.True)));
 		}
 
 		[Fact]

@@ -63,7 +63,7 @@ option names are matched without regard to case; values keep theirs.
 | `source` | folder | Where the section's frame files are looked up. Relative to the project file, or absolute. Each section starts at the project file's folder, and repeating `source` appends to the previous folder rather than replacing it. |
 | `output` | `newest`, `overwrite` or `none` | When the output is built. See below. The default is `newest`. |
 | `pack` | frame | A 256 × 256 frame, stored PNG-compressed. Equivalent to `256-true`. |
-| `<size>-<depth>` | frame | One frame. `size` is one of 16, 24, 32, 48, 64, 128 or 256. `depth` is `bw`, `pal`, `rgb` or `true`. |
+| `<size>-<depth>` | frame | One frame. `size` is 16, 20, 24, 32, 40, 48, 64, 128 or 256 for an icon; a `.png` output may be larger, such as 512. `depth` is `bw`, `pal`, `rgb` or `true`. |
 
 `output` decides whether the section is built at all:
 

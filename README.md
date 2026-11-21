@@ -141,7 +141,7 @@ PNG image such as the 128 px package icon NuGet recommends. Inside a section:
 | `source=folder`        | Folder the frame files are looked up in, relative to the project file.                         |
 | `output=policy`        | When to build the output: `newest` (the default) when it is missing or a source or the project file is newer, `overwrite` every run, `none` skips the section. |
 | `pack=frame`           | A 256 px frame, stored PNG-compressed.                                                         |
-| `<size>-<depth>=frame` | A frame of that size. Sizes: 16, 24, 32, 48, 64, 128, 256. Depths: `bw`, `pal`, `rgb`, `true`. |
+| `<size>-<depth>=frame` | A frame of that size. Sizes: 16, 20, 24, 32, 40, 48, 64, 128, 256 for an icon; a `.png` output may go larger, such as 512. Depths: `bw`, `pal`, `rgb`, `true`. |
 
 A frame is a file name followed by options separated by `|`:
 

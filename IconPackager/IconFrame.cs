@@ -16,15 +16,18 @@ namespace PatTech.IconPackager {
 		public Color? Invert { get; set; }
 	}
 
-	/// <summary>Frame sizes a project file may ask for, in pixels.</summary>
+	/// <summary>Frame sizes a project file may ask for, in pixels. Over 256 is for <c>.png</c> outputs only; an icon frame caps at 256.</summary>
 	enum IconSize {
 		S16 = 16,
+		S20 = 20,
 		S24 = 24,
 		S32 = 32,
+		S40 = 40,
 		S48 = 48,
 		S64 = 64,
 		S128 = 128,
 		S256 = 256,
+		S512 = 512,
 	}
 
 	/// <summary>Frame depths a project file may ask for, in bits per pixel.</summary>
