@@ -173,6 +173,28 @@ parse error. The value `none` switches a key off.
   alpha channel and ignores the invert mechanism, so at `true` depth, in 256 px frames and in `.png`
   outputs those pixels are simply transparent.
 
+### overlay
+
+```
+icon.svg|use Pool|overlay Badge 9
+icon.svg|use Pool|overlay Badge 9 50
+```
+
+SVG files only. After the base art is drawn, renders another element over it, scaled into a box and anchored
+to the frame. The base still fills the square the usual way; the overlay sits on top without changing how the
+base is framed, so an icon and its badged variant share the same base art.
+
+- The position is a single digit on the numpad grid: 7, 8, 9 across the top, 4, 5, 6 the middle, 1, 2, 3 the
+  bottom, so 9 is the top-right corner and 5 the centre.
+- An optional percentage after the position sets the box as a fraction of the icon; the default is 42, and the
+  range is 1 to 100. A centred overlay at full size, `5 100`, covers the frame.
+- The element is scaled uniformly to fit its box, so its own bounds set its size and shape. To inset it from the
+  edge, give it margins in the drawing, such as a transparent spacer in its group, rather than a separate value.
+- `overlay` may be repeated to stack several marks, drawn in the order written. It is ignored for raster sources.
+
+One drawing can hold a base element and the marks that go over it, so a plain icon and its alert icon come from
+the same file: `use Pool` for the plain one, `use Pool|overlay Badge 9` for the alert, with no copied artwork.
+
 ## How frames are rendered
 
 - **SVG, whole page** (no `use` or `snip`): the page is fitted inside the square frame with its aspect

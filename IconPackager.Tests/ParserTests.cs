@@ -64,8 +64,27 @@ namespace PatTech.IconPackager.Tests {
 		[InlineData("[a.ico]\n32-true=a.png\n[A.ICO]\n16-true=a.png", 3)]
 		[InlineData("[a.png]\n48-true=a.png\n32-true=a.png", 3)]
 		[InlineData("[a.ico]\n512-true=a.png", 2)]
+		[InlineData("[a.ico]\n32-true=a.svg|overlay Badge", 2)]
+		[InlineData("[a.ico]\n32-true=a.svg|overlay Badge 0", 2)]
+		[InlineData("[a.ico]\n32-true=a.svg|overlay Badge 9 200", 2)]
 		public void BadLinesAreParseErrorsAtTheirLine(string text, int line) {
 			Assert.Equal(line, Error(text).Line);
+		}
+
+		[Fact]
+		public void ReadsOverlaysWithOptionalSize() {
+			using var dir = new TempDir();
+			var frames = Parse(dir, "[a.ico]\n32-true=a.svg|use Base|overlay Badge 9\n16-true=a.svg|use Base|overlay Warn Sign 3 25|overlay Dot 1\n").Outputs.Single().Frames;
+			var one = Assert.Single(frames[(IconSize.S32, IconDepth.True)].Overlays);
+			Assert.Equal("Badge", one.Element);
+			Assert.Equal(9, one.Position);
+			Assert.Equal(0.42f, one.Size, 3);
+			var many = frames[(IconSize.S16, IconDepth.True)].Overlays;
+			Assert.Equal(2, many.Count);
+			Assert.Equal("Warn Sign", many[0].Element);
+			Assert.Equal(3, many[0].Position);
+			Assert.Equal(0.25f, many[0].Size, 3);
+			Assert.Equal("Dot", many[1].Element);
 		}
 
 		[Fact]

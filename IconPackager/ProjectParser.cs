@@ -19,8 +19,13 @@ namespace PatTech.IconPackager {
 		static readonly Regex rxIcoName = new(@"^\[(.+\.(ico|png))\]$", RegexOptions.IgnoreCase);
 		static readonly Regex rxIcoProp = new(@"^(source|output|pack|(16|20|24|32|40|48|64|128|256|512)-(bw|pal|rgb|true))\s*=\s*(.*)$", RegexOptions.IgnoreCase);
 		// file|param value|param value...  Values run to the next '|' so element names may contain spaces.
-		static readonly Regex rxIcoParam = new(@"^([^|]+?)\s*(?:\|\s*(use|snip|mask|invert)\s+([^|]+?)\s*)*$", RegexOptions.IgnoreCase);
+		static readonly Regex rxIcoParam = new(@"^([^|]+?)\s*(?:\|\s*(use|snip|mask|invert|overlay)\s+([^|]+?)\s*)*$", RegexOptions.IgnoreCase);
 		static readonly Regex rxCrop = new(@"^(?:(\d+(?:\.\d+)?)(|mm|in|px)(?:[, ]+|$)){4}$");
+		// An overlay value: an element name, then a numpad position 1-9, then an optional size percent. The
+		// element match is greedy so a name that ends in a number keeps it, and the position is the last digit.
+		static readonly Regex rxOverlay = new(@"^(.+)\s+([1-9])(?:\s+(\d{1,3})%?)?$");
+		/// <summary>The box an overlay fills when no size is written, as a fraction of the icon.</summary>
+		const float DefaultOverlaySize = 0.42f;
 
 		/// <param name="file">The project file.</param>
 		/// <param name="outputFolder">Where the outputs are written, or null for the project file's folder.</param>
@@ -136,6 +141,9 @@ namespace PatTech.IconPackager {
 					case "invert":
 						frame.Invert = ParseKey(val, lineNo);
 						break;
+					case "overlay":
+						frame.Overlays.Add(ParseOverlay(val, lineNo));
+						break;
 				}
 			}
 			return frame;
@@ -172,6 +180,24 @@ namespace PatTech.IconPackager {
 				// FromHtml throws for unknown names and bad hex; the parse error below says which value.
 			}
 			throw new IconProjectParseError("Parse Error: not a colour: " + value, lineNo);
+		}
+
+		/// <summary>An <c>overlay</c> value: an element name, a numpad position 0-9, and an optional size percent.</summary>
+		private static IconOverlay ParseOverlay(string value, int lineNo) {
+			var overlay = rxOverlay.Match(value);
+			if (!overlay.Success) {
+				throw new IconProjectParseError("Parse Error: overlay needs an element and a position 1-9: " + value, lineNo);
+			}
+			int position = int.Parse(overlay.Groups[2].Value, CultureInfo.InvariantCulture);
+			float size = DefaultOverlaySize;
+			if (overlay.Groups[3].Success) {
+				int percent = int.Parse(overlay.Groups[3].Value, CultureInfo.InvariantCulture);
+				if (percent < 1 || percent > 100) {
+					throw new IconProjectParseError("Parse Error: overlay size must be 1 to 100: " + value, lineNo);
+				}
+				size = percent / 100f;
+			}
+			return new IconOverlay(overlay.Groups[1].Value, position, size);
 		}
 	}
 }

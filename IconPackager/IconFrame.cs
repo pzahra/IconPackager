@@ -1,4 +1,5 @@
-﻿using System.Drawing;
+﻿using System.Collections.Generic;
+using System.Drawing;
 
 namespace PatTech.IconPackager {
 	/// <summary>One frame of an output: the source file and the options written after it.</summary>
@@ -14,6 +15,18 @@ namespace PatTech.IconPackager {
 		public Color? Mask { get; set; }
 		/// <summary>The colour drawn as screen-inverting pixels: null when not written, <see cref="Color.Empty"/> for <c>none</c>.</summary>
 		public Color? Invert { get; set; }
+		/// <summary>SVG elements laid over the base art, in the order written. Empty when none.</summary>
+		public List<IconOverlay> Overlays { get; } = [];
+	}
+
+	/// <summary>An SVG element drawn over the base art, scaled into a box and anchored to the frame.</summary>
+	class IconOverlay(string element, int position, float size) {
+		/// <summary>The SVG element to draw, by id or Inkscape label.</summary>
+		public string Element { get; } = element;
+		/// <summary>Where to anchor it on the numpad grid: 7 top-left to 3 bottom-right, 5 centre.</summary>
+		public int Position { get; } = position;
+		/// <summary>The box it is scaled into, as a fraction of the icon from 0 to 1. A centred overlay at 1 fills the frame.</summary>
+		public float Size { get; } = size;
 	}
 
 	/// <summary>Frame sizes a project file may ask for, in pixels. Over 256 is for <c>.png</c> outputs only; an icon frame caps at 256.</summary>

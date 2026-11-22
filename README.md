@@ -151,6 +151,7 @@ A frame is a file name followed by options separated by `|`:
 | `snip`   | `tray.svg\|snip 15mm,0,12mm,12mm` | Render only this region: x, y, width, height in `mm` (default), `in` or `px`.          |
 | `mask`   | `old.bmp\|mask #ff00ff`           | Colour drawn as transparent. Defaults to magenta for artwork without an alpha channel; `none` disables it. |
 | `invert` | `old.bmp\|invert #008080`         | Colour drawn as screen-inverting pixels at `bw`, `pal` and `rgb`. Defaults to teal for artwork without an alpha channel; `none` disables it. |
+| `overlay`| `app.svg\|use Pool\|overlay Badge 9` | Draw another SVG element over the frame, scaled into a box at a numpad position (7 top-left to 3 bottom-right, 5 centre). An optional percent sets its size; the default is 42, and `5 100` fills the frame. |
 
 The full format, including rendering rules and error behaviour, is in
 [docs/project-format.md](https://github.com/pzahra/IconPackager/blob/main/docs/project-format.md).

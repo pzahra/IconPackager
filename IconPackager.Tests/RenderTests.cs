@@ -132,6 +132,29 @@ namespace PatTech.IconPackager.Tests {
 		}
 
 		[Fact]
+		public void OverlayIsCompositedOverTheBaseAtItsAnchor() {
+			using var dir = new TempDir();
+			dir.Write("a.svg",
+				"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"100\" height=\"100\" viewBox=\"0 0 100 100\">" +
+				"<rect inkscape:label=\"Base\" x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"#0000ff\"/>" +
+				"<rect inkscape:label=\"Badge\" x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"#ff0000\"/></svg>");
+			var project = ProjectParser.Parse(dir.Write("icons.ini",
+				"[plain.ico]\n32-true=a.svg|use Base\n[badged.ico]\n32-true=a.svg|use Base|overlay Badge 9 50\n"));
+			Assert.True(project.RenderAll(Plain));
+
+			// Without the overlay the whole frame is the base colour.
+			using (var plain = IconReader.Read(dir.At("plain.ico")).Frames[0].ToBitmap()) {
+				Assert.Equal(Color.Blue.ToArgb(), plain.GetPixel(28, 4).ToArgb());
+			}
+			// The overlay, half the frame at position 9, fills the top-right corner and leaves the rest base.
+			using (var badged = IconReader.Read(dir.At("badged.ico")).Frames[0].ToBitmap()) {
+				Assert.Equal(Color.Red.ToArgb(), badged.GetPixel(28, 4).ToArgb());
+				Assert.Equal(Color.Blue.ToArgb(), badged.GetPixel(4, 28).ToArgb());
+				Assert.Equal(Color.Blue.ToArgb(), badged.GetPixel(4, 4).ToArgb());
+			}
+		}
+
+		[Fact]
 		public void RendersAnSvgElementOrTheWholePage() {
 			using var dir = new TempDir();
 			dir.Write("a.svg",

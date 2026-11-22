@@ -9,23 +9,44 @@ namespace PatTech.IconPackager {
 	static class SvgRenderer {
 		/// <summary>
 		/// Opens the file and rasterises it into a <paramref name="size"/> square. A <c>use</c> element is
-		/// drawn on its own and fitted to the square; a <c>snip</c> region selects that part of the page instead.
+		/// drawn on its own and fitted to the square; a <c>snip</c> region selects that part of the page instead;
+		/// each <c>overlay</c> is drawn on top, scaled into a box and anchored to the frame.
 		/// </summary>
-		public static Bitmap Render(string file, IconFrame frame, int size) => Render(SvgDocument.Open(file), frame, size);
-
-		private static Bitmap Render(SvgDocument svg, IconFrame frame, int size) {
-			var region = PageRegion(svg);
-			if (frame.SvgElement is not null) {
-				var element = FindElement(svg, frame.SvgElement)
-					?? throw new KeyNotFoundException($"Element '{frame.SvgElement}' not found in {frame.File}");
-				Isolate(element);
-				region = DocumentBounds(element);
+		public static Bitmap Render(string file, IconFrame frame, int size) {
+			var result = RenderElement(SvgDocument.Open(file), frame.SvgElement, frame.Crop, size, frame.File);
+			if (frame.Overlays.Count == 0) return result;
+			try {
+				using var canvas = Graphics.FromImage(result);
+				foreach (var overlay in frame.Overlays) {
+					// Scale the overlay into a box that fraction of the frame; a centred overlay at 100% fills it.
+					int box = Math.Max(1, (int)Math.Round(size * overlay.Size));
+					// A fresh document, because Isolate hides elements and the base render has already hidden this one.
+					using var mark = RenderElement(SvgDocument.Open(file), overlay.Element, null, box, frame.File);
+					var (x, y) = Anchor(overlay.Position, size, box);
+					canvas.DrawImageUnscaled(mark, x, y);
+				}
+				return result;
 			}
-			if (frame.Crop is RectangleF mm) {
+			catch {
+				result.Dispose();
+				throw;
+			}
+		}
+
+		/// <summary>Rasterises one element, or the whole page when <paramref name="element"/> is null, fitted to a square.</summary>
+		private static Bitmap RenderElement(SvgDocument svg, string? element, RectangleF? crop, int size, string source) {
+			var region = PageRegion(svg);
+			if (element is not null) {
+				var found = FindElement(svg, element)
+					?? throw new KeyNotFoundException($"Element '{element}' not found in {source}");
+				Isolate(found);
+				region = DocumentBounds(found);
+			}
+			if (crop is RectangleF mm) {
 				region = MillimetresToUserUnits(svg, mm);
 			}
 			if (region.Width <= 0 || region.Height <= 0) {
-				throw new InvalidOperationException($"Nothing to draw for '{frame.SvgElement}' in {frame.File}");
+				throw new InvalidOperationException($"Nothing to draw for '{element}' in {source}");
 			}
 
 			// Re-frame the document: the region becomes the viewBox and the viewport becomes the icon square,
@@ -36,6 +57,19 @@ namespace PatTech.IconPackager {
 			svg.Width = new SvgUnit(SvgUnitType.Pixel, size);
 			svg.Height = new SvgUnit(SvgUnitType.Pixel, size);
 			return svg.Draw(size, size);
+		}
+
+		/// <summary>The top-left pixel of a <paramref name="box"/>-square overlay within a <paramref name="size"/>-square
+		/// frame, placed at a numpad position: 7, 8, 9 across the top down to 1, 2, 3 along the bottom, 5 centred.
+		/// Inset from the edge comes from the overlay's own margins, not from here.</summary>
+		private static (int X, int Y) Anchor(int position, int size, int box) {
+			int far = size - box, mid = far / 2;
+			return position switch {
+				7 => (0, 0), 8 => (mid, 0), 9 => (far, 0),
+				4 => (0, mid), 5 => (mid, mid), 6 => (far, mid),
+				1 => (0, far), 2 => (mid, far), 3 => (far, far),
+				_ => (mid, mid), // unreachable: the parser allows only 1-9
+			};
 		}
 
 		/// <summary>The page in user units: its viewBox, or its width and height when it has none.</summary>
