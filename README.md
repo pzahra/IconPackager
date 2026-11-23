@@ -99,6 +99,7 @@ that reference yours. Before `CoreCompile` in every project that references it, 
 | `<IconProject Include="art\tray.ini" />`                             | Build this project file as well, or instead.                      |
 | `<IconPackagerApplicationIcon>app.ico</IconPackagerApplicationIcon>` | Embed this icon, from the output folder, as the application icon. |
 | `<IconPackagerPackageIcon>logo-128.png</IconPackagerPackageIcon>`    | Set `PackageIcon` to this generated PNG and pack it.             |
+| `<IconPackagerEmbeddedResource>app.ico</IconPackagerEmbeddedResource>` | Embed this icon as a managed resource, named by its file, for code that loads a multi-frame icon (WinForms `Form.Icon`). |
 | `<IconPackagerSections>a.ico;b.ico</IconPackagerSections>`          | Build only these sections of the project file(s); omit for all.  |
 | `<IconPackagerOutputDir>$(MSBuildProjectDirectory)\icons\</IconPackagerOutputDir>` | Write the icons somewhere else.                     |
 | `<IconPackagerMontage>true</IconPackagerMontage>`                   | Also write a montage of every frame beside each icon (off by default). |

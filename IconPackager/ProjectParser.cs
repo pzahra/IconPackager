@@ -62,7 +62,7 @@ namespace PatTech.IconPackager {
 
 				var prop = rxIcoProp.Match(line);
 				if (!prop.Success) {
-					throw new IconProjectParseError("Parse Error: " + line, lineNo);
+					throw new IconProjectParseError(DescribeBadProperty(line), lineNo);
 				}
 				string p = prop.Groups[1].Value.ToLowerInvariant();
 				string v = prop.Groups[4].Value;
@@ -109,6 +109,24 @@ namespace PatTech.IconPackager {
 			catch (Exception ex) when (ex is ArgumentException or NotSupportedException) {
 				throw new IconProjectParseError("Parse Error: not a file name: " + name, lineNo);
 			}
+		}
+
+		static readonly Regex rxFrameShape = new(@"^(\d{1,4})-([A-Za-z0-9]+)\s*=", RegexOptions.IgnoreCase);
+		static readonly string[] allowedSizes = { "16", "20", "24", "32", "40", "48", "64", "128", "256", "512" };
+		static readonly string[] allowedDepths = { "bw", "pal", "rgb", "true" };
+
+		/// <summary>A message for a line that is not a property: names the allowed sizes or depths when it looks like a frame.</summary>
+		private static string DescribeBadProperty(string line) {
+			var shape = rxFrameShape.Match(line);
+			if (shape.Success) {
+				if (System.Array.IndexOf(allowedSizes, shape.Groups[1].Value) < 0) {
+					return $"Parse Error: frame size {shape.Groups[1].Value} is not one of 16, 20, 24, 32, 40, 48, 64, 128, 256 (512 for a .png output): {line}";
+				}
+				if (System.Array.IndexOf(allowedDepths, shape.Groups[2].Value.ToLowerInvariant()) < 0) {
+					return $"Parse Error: frame depth '{shape.Groups[2].Value}' is not one of bw, pal, rgb, true: {line}";
+				}
+			}
+			return "Parse Error: " + line;
 		}
 
 		private static IconDepth ParseDepth(string token) => token switch {

@@ -72,6 +72,12 @@ namespace PatTech.IconPackager.Tests {
 		}
 
 		[Fact]
+		public void UnsupportedSizeOrDepthSaysWhatIsAllowed() {
+			Assert.Contains("frame size 50 is not one of", Error("[a.ico]\n50-true=x.svg").Message);
+			Assert.Contains("frame depth 'foo' is not one of", Error("[a.ico]\n32-foo=x.svg").Message);
+		}
+
+		[Fact]
 		public void ReadsOverlaysWithOptionalSize() {
 			using var dir = new TempDir();
 			var frames = Parse(dir, "[a.ico]\n32-true=a.svg|use Base|overlay Badge 9\n16-true=a.svg|use Base|overlay Warn Sign 3 25|overlay Dot 1\n").Outputs.Single().Frames;
