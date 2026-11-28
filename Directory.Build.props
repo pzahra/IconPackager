@@ -2,7 +2,7 @@
 
   <!-- Shared package metadata. Each project adds its own Description and PackageTags. -->
   <PropertyGroup>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Authors>Patrick Zahra</Authors>
     <Company>PatTech</Company>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
