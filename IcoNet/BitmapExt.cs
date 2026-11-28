@@ -12,6 +12,9 @@ namespace PatTech.IcoNet {
 	/// Helpers for turning <see cref="System.Drawing"/> images into icon frames for <see cref="IconBuilder"/>.
 	/// </summary>
 	/// <remarks>Windows only: System.Drawing.Common is not supported on other platforms.</remarks>
+#if NET5_0_OR_GREATER
+	[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+#endif
 	public static class BitmapExt {
 		/// <summary>Copies a rectangle of pixels into a new 32-bit ARGB bitmap.</summary>
 		/// <param name="image">The source image.</param>

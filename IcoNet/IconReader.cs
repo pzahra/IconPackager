@@ -96,6 +96,9 @@ namespace PatTech.IcoNet {
 			/// <param name="invert">The colour to paint screen-inverting pixels, or null to make them transparent.</param>
 			/// <exception cref="InvalidDataException">The DIB is truncated or its header is not valid.</exception>
 			/// <exception cref="NotSupportedException">The DIB is compressed, or of a depth other than 1, 4, 8, 16, 24 or 32.</exception>
+#if NET5_0_OR_GREATER
+			[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+#endif
 			public Bitmap ToBitmap(Color? invert = null) {
 				if (IsPng) {
 					using var stream = new MemoryStream(Data);
@@ -105,6 +108,9 @@ namespace PatTech.IcoNet {
 				return DecodeDib(Data, invert);
 			}
 
+#if NET5_0_OR_GREATER
+			[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+#endif
 			private static Bitmap DecodeDib(byte[] d, Color? invert) {
 				if (d.Length < 40) throw new InvalidDataException("The bitmap header is truncated");
 				int headerSize = BitConverter.ToInt32(d, 0);
