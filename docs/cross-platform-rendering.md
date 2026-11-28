@@ -90,12 +90,14 @@ byte-equality across platforms in tests.
 
 - Add `SkiaSharp` and `Svg.Skia` (both MIT/BSD) to IcoNet and the tool. Keep `System.Drawing.Common` and
   `Svg` for the Windows backend.
-- SkiaSharp carries native binaries per RID. The tool is published and shipped under `tools/net10.0/`, and
-  the build step runs it on the consumer's machine, which may now be any OS. So the publish must include
-  Skia's native assets for win/linux/osx on x64 and arm64. This grows the package; measure it. The
-  `UseAppHost=false` idea on the task list helps a little.
-- IcoNet consumers on `netstandard2.1` now pull SkiaSharp transitively even on Windows. Acceptable, but
-  worth a note in the README.
+- SkiaSharp carries native binaries per RID. The tool is published once and shipped twice: under
+  `tools/net10.0/` in the `PatTech.IcoNet.Pipeline` package, where the build step runs it on the consumer's
+  machine, which may now be any OS, and as the zip on each `tool/` GitHub release. So the publish must include
+  Skia's native assets for win/linux/osx on x64 and arm64. This grows both; measure it. The zip's
+  `IconPackager.exe` launcher is Windows-only, but `dotnet IconPackager.dll` runs anywhere, so one
+  framework-dependent zip can still serve every OS.
+- `PatTech.IcoNet.Builder` consumers on `netstandard2.1` now pull SkiaSharp transitively even on Windows.
+  Acceptable, but worth a note in the README.
 
 ## Testing
 

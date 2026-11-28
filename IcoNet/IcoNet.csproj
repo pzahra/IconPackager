@@ -5,11 +5,22 @@
     <Nullable>enable</Nullable>
     <RootNamespace>PatTech.IcoNet</RootNamespace>
     <AssemblyName>PatTech.IcoNet</AssemblyName>
-    <PackageId>PatTech.IcoNet</PackageId>
+    <PackageId>PatTech.IcoNet.Builder</PackageId>
+    <!-- Set in Versions.props and released on a matching api/ tag; untagged builds add a CI suffix. -->
+    <VersionPrefix>$(BuilderVersion)</VersionPrefix>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Description>Writes multi-resolution Windows .ico files from encoded frames: bitmaps with a transparency mask below 256 px and a PNG at 256 px. The library behind the IconPackager build step, for tools that produce icons themselves.</Description>
-    <PackageTags>ico;icon;windows;png;bitmap</PackageTags>
+    <Description>Writes and reads Windows icons (.ico), cursors (.cur) and animated cursors (.ani) from encoded frames: bitmaps with a transparency mask below 256 px and a PNG at 256 px. The library behind the PatTech.IcoNet.Pipeline build step, for tools that produce icons themselves.</Description>
+    <PackageTags>ico;icon;cur;cursor;ani;windows;png;bitmap</PackageTags>
+    <PackageReadmeFile>readme.md</PackageReadmeFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      The package's page on nuget.org, written for someone using the library rather than building this repository.
+      Included, not updated: pack runs in the outer build of this multi-targeting project, which has no default items.
+    -->
+    <None Include="readme.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="System.Drawing.Common" Version="10.0.3" />

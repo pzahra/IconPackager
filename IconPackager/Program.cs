@@ -5,7 +5,7 @@ using System.Threading;
 
 namespace PatTech.IconPackager {
 	class Program {
-		const string UsageText = "Usage: IconPackager [--out <folder>] [--montage] [--explode] [--section <name>] <project.ini | icon.ico> ...";
+		const string UsageText = "Usage: IconPackager [--out <folder>] [--montage] [--explode] [--section <name>] <project.ini | icon.ico | cursor.cur> ...";
 
 		/// <summary>
 		/// Builds every project file named on the command line and pictures every icon file named on it:

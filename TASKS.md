@@ -50,7 +50,7 @@ These affect anyone using the build step, and each is a small change.
   no longer write the same files, but every frame is still rendered and every failure reported once per
   framework. Running only in the outer build races with project references that call inner builds
   directly, so the fix is probably a per-run stamp file the target uses as an `Inputs`/`Outputs` marker.
-  `IconPackager/build/PatTech.IconPackager.targets`.
+  `IconPackager/build/PatTech.IcoNet.Pipeline.targets`.
 - [x] **Let `dotnet clean` remove generated icons.** The build step writes under `obj` and adds the folder
   to `FileWrites`, so `Clean` and `IncrementalClean` remove the icons and montages with everything else.
 - [ ] **Decide on path validation.** Section names and `source` accept rooted paths and `..`, so a project
@@ -71,7 +71,10 @@ These affect anyone using the build step, and each is a small change.
   both packages set `PackageIcon` and the tool embeds the `.ico`. The rendered images are checked in rather
   than built by the build step, since a fresh clone needs them before the tool exists. Rerun the tool by
   hand after editing the drawing.
-- [ ] **Drop the apphost from `tools/`.** `IconPackager.exe` is a Windows x64 launcher the target never
-  uses; `dotnet IconPackager.dll` does the work. `UseAppHost=false` on publish saves 160 KB per package.
-- [ ] **Offer a `dotnet tool` package for scripts.** Running the CLI outside MSBuild currently means
-  building the repository. A separate `PackAsTool` package, from the same project, would cover that.
+- [ ] **Drop the apphost from the package's `tools/`.** `IconPackager.exe` is a Windows x64 launcher the
+  target never uses; `dotnet IconPackager.dll` does the work. Leaving it out of the package would save
+  160 KB, but the zip on a `tool/` release keeps it, since there the `.exe` is the point. So exclude it in
+  `PackPublishedTool` rather than setting `UseAppHost=false` on the shared publish.
+- [ ] **Offer a `dotnet tool` package for scripts.** The zip on each `tool/` release runs the CLI outside
+  MSBuild without building the repository, but has to be fetched and unpacked by hand. A separate
+  `PackAsTool` package, from the same project, would make it `dotnet tool install` instead.

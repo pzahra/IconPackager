@@ -1,7 +1,8 @@
 # Icon project file format
 
-An icon project is a plain-text `.ini` file that tells IconPackager which `.ico` files to build, which
-frames to put in each, and which single-image `.png` files to write alongside them. Run it with:
+An icon project is a plain-text `.ini` file that tells IconPackager which icons (`.ico`), cursors (`.cur`)
+and animated cursors (`.ani`) to build, which frames to put in each, and which single-image `.png` files to
+write alongside them. The `PatTech.IcoNet.Pipeline` build step runs it during a build; by hand, run it with:
 
 ```
 IconPackager [--out <folder>] [--montage] [--explode] [--section <name>] project.ini [more.ini ...]
@@ -72,7 +73,7 @@ option names are matched without regard to case; values keep theirs.
 | `frame` | `name.cur` | One step of an animated cursor, showing that cursor output; `\|rate N` after it sets the step's own time. Only in a `[name.ani]` section. See [Animated cursors](#animated-cursors). |
 | `ingredients` | folder | A folder inside the output folder that gets a copy of each of the animation's cursors whenever the animation is built. When omitted, no copies are written. Only in a `[name.ani]` section. |
 | `pack` | frame | A 256 × 256 frame, stored PNG-compressed. Equivalent to `256-true`. |
-| `<size>-<depth>` | frame | One frame. `size` is 16, 20, 24, 32, 40, 48, 64, 128 or 256 for an icon or cursor; a `.png` output may be larger, such as 512. `depth` is `bw`, `pal`, `rgb` or `true`. |
+| `<size>-<depth>` | frame | One frame. `size` is 16, 20, 24, 32, 40, 48, 64, 128 or 256; a `.png` output may also be 512. `depth` is `bw`, `pal`, `rgb` or `true`. Not in a `[name.ani]` section, which takes `frame=` steps instead. |
 
 `output` decides whether the section is built at all:
 
@@ -228,8 +229,8 @@ hot=3,2
 16-true=arrow.svg|use Pointer
 ```
 
-- `hot=x,y` gives the hotspot in whole pixels, measured in the largest frame. It is rejected for an icon or
-  a PNG. A hotspot outside the largest frame is a parse error.
+- `hot=x,y` gives the hotspot in whole pixels, measured in the largest frame. It is a parse error in any
+  other kind of section, and so is the `hot` frame option. A hotspot outside the largest frame is a parse error.
 - When a cursor holds several sizes, the hotspot is scaled to each frame and kept inside it, so a hotspot
   of `3,2` in a 32 px frame becomes `1,1` in a 16 px frame. For a single-size cursor it is used as written.
   The largest frame is the measure even when it has a hotspot of its own: with `pack=` and `32-true=`, a
@@ -274,7 +275,7 @@ frame=arrow0.cur
 ```
 
 - Each `frame=` line adds one step, played in the order written. It names a `[name.cur]` section of the same
-  project file, in any spelling of its path, before or after the animation.
+  project file, in any spelling of its path, before or after the animation. An animation needs at least one.
 - `rate=N` sets how long each step shows, in jiffies of 1/60 s; the default is 10. A step's own `|rate N`
   overrides it for that step.
 - Naming a cursor again reuses it. Each cursor is stored once in the animation, and the steps point at it.

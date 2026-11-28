@@ -1,0 +1,17 @@
+<Project>
+
+  <!--
+    The two things that ship on their own schedules, each with its own number. To release one, set its number
+    here, commit, and tag that commit with the same number: api/X.Y.Z for the Builder, tool/X.Y.Z for the
+    Pipeline and the tool. A tag whose number is not the one here fails before anything is built, so a release
+    can never go out under the previous number. Untagged builds add a CI suffix, such as 0.3.0-ci.42, and
+    Source Link appends the commit to the informational version.
+  -->
+  <PropertyGroup>
+    <!-- PatTech.IcoNet.Builder, the library. It changes less often than the tool, so it keeps its own number. -->
+    <BuilderVersion>0.3.0</BuilderVersion>
+    <!-- PatTech.IcoNet.Pipeline, the build step, and the zipped tool on the GitHub release beside it. -->
+    <PipelineVersion>0.3.0</PipelineVersion>
+  </PropertyGroup>
+
+</Project>

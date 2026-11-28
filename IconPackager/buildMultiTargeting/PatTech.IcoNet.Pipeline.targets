@@ -5,7 +5,7 @@
     instead. dotnet pack gathers the package metadata and files in the outer build, so the package icon has
     to be declared here as well as in build\. The icon itself is rendered by the inner builds into the
     framework-independent IconPackagerOutputDir, so by the time the outer build packs it, the file exists.
-    Keep the package-icon lines here in step with build\PatTech.IconPackager.targets.
+    Keep the package-icon lines here in step with build\PatTech.IcoNet.Pipeline.targets.
   -->
   <PropertyGroup>
     <IconPackagerOutputDir Condition="'$(IconPackagerOutputDir)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'icons'))</IconPackagerOutputDir>

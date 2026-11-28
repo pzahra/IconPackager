@@ -1,19 +1,21 @@
 # IconPackager
 
-IconPackager turns PNG, BMP and SVG artwork into multi-resolution Windows icons (`.ico`) at whatever
-sizes you ask for, driven by a short text project file so that it can run unattended in a CI/CD pipeline.
-It exists to replace the aged icon tooling that stopped at 16-colour favicons: modern icons need frames
-from 16 to 256 pixels with full alpha, and rebuilding them by hand every time the artwork changes does
-not scale. You list the frames each icon needs and where the artwork comes from; the tool renders every
-frame and packs them into one `.ico`. An SVG can supply a single named element, so one Inkscape drawing
-can hold the artwork for several icons.
+[![Build](https://github.com/pzahra/IconPackager/actions/workflows/build.yml/badge.svg)](https://github.com/pzahra/IconPackager/actions/workflows/build.yml)
 
-It ships as two NuGet packages:
+IconPackager turns PNG, BMP and SVG artwork into multi-resolution Windows icons (`.ico`), cursors (`.cur`)
+and animated cursors (`.ani`) at whatever sizes you ask for, driven by a short text project file so that it
+can run unattended in a CI/CD pipeline. It exists to replace the aged icon tooling that stopped at
+16-colour favicons: modern icons need frames from 16 to 256 pixels with full alpha, and rebuilding them by
+hand every time the artwork changes does not scale. You list the frames each icon needs and where the
+artwork comes from; the tool renders every frame and packs them into one file. An SVG can supply a single
+named element, so one Inkscape drawing can hold the artwork for several icons.
 
-| Package                | Kind                                  | Purpose                                                                                   |
-| ---------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `PatTech.IconPackager` | Build step                            | Builds the `.ico` files named in `icons.ini` before your project compiles. Adds no assembly to your project and copies nothing to its output. |
-| `PatTech.IcoNet`       | .NET Standard 2.1 and .NET 10 library | Assembles `.ico` files from encoded frames, for applications that produce icons themselves. |
+It ships as two NuGet packages, released apart, and as a zipped command-line tool on the GitHub releases:
+
+| Package                   | Kind                                  | Purpose                                                                                   |
+| ------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `PatTech.IcoNet.Pipeline` | Build step                            | Builds the icons and cursors named in `icons.ini` before your project compiles. Carries the tool; adds no assembly to your project and copies nothing to its output. |
+| `PatTech.IcoNet.Builder`  | .NET Standard 2.1 and .NET 10 library | Assembles `.ico`, `.cur` and `.ani` files from encoded frames, for applications that produce icons themselves. |
 
 Most projects want only the first. The second is there for tools that write icons of their own.
 
@@ -47,7 +49,7 @@ Working today:
 Add the build step to the project that needs the icon:
 
 ```
-dotnet add package PatTech.IconPackager
+dotnet add package PatTech.IcoNet.Pipeline
 ```
 
 Create `icons.ini` anywhere under the project folder, next to your artwork:
@@ -84,7 +86,7 @@ so the two headline cases are one line each:
 
 ## The build step
 
-The `PatTech.IconPackager` package is a development dependency: it adds one MSBuild target and nothing else. No
+The `PatTech.IcoNet.Pipeline` package is a development dependency: it adds one MSBuild target and nothing else. No
 assembly is referenced, nothing is copied to your output folder, and the package does not flow to projects
 that reference yours. Before `CoreCompile` in every project that references it, the target:
 
@@ -94,6 +96,9 @@ that reference yours. Before `CoreCompile` in every project that references it, 
   and jump to the line;
 - fails the build when any icon could not be built in full. An icon whose remaining frames rendered is
   still written, but it is rebuilt and the error repeated on every build until it is fixed.
+
+Design-time builds in the IDE skip the step. Besides the tool's own `IP1xxx` errors, the build step reports
+`IP0001` when it runs off Windows and `IP0002` when the tool exits with a failure.
 
 | In the project file                                                  | Effect                                                            |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -120,11 +125,11 @@ Rendering uses System.Drawing, so the step only works on Windows and is an error
 that also builds on Linux or macOS should condition its `IconProject` items and `EnableDefaultIconProjects`
 on `$([MSBuild]::IsOSPlatform('Windows'))`, and check in the icon, or condition `ApplicationIcon` the same way.
 
-The tool can also run by hand, for scripts outside MSBuild or for looking inside an icon. Build this
-repository and run:
+The tool can also run by hand, for scripts outside MSBuild or for looking inside an icon. Download the zip
+from a [release](https://github.com/pzahra/IconPackager/releases), or build this repository, and run:
 
 ```
-IconPackager [--out <folder>] [--montage] [--explode] [--section <name>] <icons.ini | app.ico> ...
+IconPackager [--out <folder>] [--montage] [--explode] [--section <name>] <icons.ini | app.ico | app.cur> ...
 ```
 
 Project files are built, with their outputs next to them or in the `--out` folder. `--section <name>`,
@@ -149,7 +154,7 @@ NuGet recommends. Inside a section:
 | `frame=name.cur`       | One step of an animated cursor, showing that cursor output of the project; repeat for more steps. `\|rate N` sets the step's own time. `.ani` only. |
 | `ingredients=folder`   | Copy an animated cursor's cursors into this folder, inside the output folder, whenever it is built; without it no copies are written. `.ani` only. |
 | `pack=frame`           | A 256 px frame, stored PNG-compressed.                                                         |
-| `<size>-<depth>=frame` | A frame of that size. Sizes: 16, 20, 24, 32, 40, 48, 64, 128, 256 for an icon or cursor; a `.png` output may go larger, such as 512. Depths: `bw`, `pal`, `rgb`, `true`. |
+| `<size>-<depth>=frame` | A frame of that size. Sizes: 16, 20, 24, 32, 40, 48, 64, 128, 256, and 512 for a `.png` output only. Depths: `bw`, `pal`, `rgb`, `true`. |
 
 A frame is a file name followed by options separated by `|`:
 
@@ -170,13 +175,15 @@ The full format, including rendering rules and error behaviour, is in
 For an application that writes icons itself, reference the library instead of the build step:
 
 ```
-dotnet add package PatTech.IcoNet
+dotnet add package PatTech.IcoNet.Builder
 ```
+
+The package keeps the assembly and namespace `PatTech.IcoNet`.
 
 `IcoNet` writes the icon; you supply each frame as encoded bytes. Frames below 256 px go in as bitmaps
 with a mask (`GetBmpData`, at 32 bits or with a bit count of 1, 4, 8 or 24, and optionally a colour whose
-pixels invert the screen), and the 256 px frame goes in
-as a PNG (`GetPngData`). The builder reads each frame's depth and palette size from the data itself.
+pixels invert the screen), and the 256 px frame goes in as a PNG (`GetPngData`). The builder reads each
+frame's depth and palette size from the data itself.
 
 ```csharp
 using System.Drawing;
@@ -201,39 +208,86 @@ icon.Write(writer);
 Frames are written in the order they are added, and sizes run from 1 to 256 pixels. The public types
 carry XML documentation, so IntelliSense describes each member.
 
-`IconReader` goes the other way: it reads an `.ico` into its frames, each with its size, depth and encoded
-data, and `ToBitmap` decodes a frame to a 32-bit bitmap, honouring the palette and the transparency mask.
-Pixels that would invert the screen can be painted a colour of your choice or left transparent.
+A cursor is the same builder made with `IconBuilder.IconType.CUR`, whose frames each take a hotspot in that
+frame's pixels. `AnimatedCursorBuilder` then packs complete cursor files into an animated `.ani`: add each
+cursor once as a frame, then the steps that show it, each with its own rate in jiffies of 1/60 s if it needs one.
 
-`AnimatedCursorBuilder` packs complete cursor files into an animated `.ani`: add each frame once, then the
-steps that show it, each with its own rate if it needs one.
+```csharp
+byte[] Cursor(Bitmap art, int hotX, int hotY) {
+    var cursor = new IconBuilder(IconBuilder.IconType.CUR);
+    cursor.Add(32, art.GetBmpData(), hotX, hotY);
+    using var stream = new MemoryStream();
+    using (var writer = new BinaryWriter(stream)) cursor.Write(writer);
+    return stream.ToArray();
+}
+
+var spinner = new AnimatedCursorBuilder { DefaultRate = 10 };
+int up = spinner.AddFrame(Cursor(upArt, 16, 2));
+int right = spinner.AddFrame(Cursor(rightArt, 29, 16));
+spinner.AddStep(up);
+spinner.AddStep(right, rate: 20);
+spinner.AddStep(up);
+
+using var aniWriter = new BinaryWriter(File.Create("spinner.ani"));
+spinner.Write(aniWriter);
+```
+
+`IconReader` goes the other way: it reads an `.ico` or `.cur` into its frames, each with its size, depth and
+encoded data, and `ToBitmap` decodes a frame to a 32-bit bitmap, honouring the palette and the transparency
+mask. Pixels that would invert the screen can be painted a colour of your choice or left transparent.
 
 ## Repository layout
 
 | Path                                  | Contents                                                                         |
 | ------------------------------------- | -------------------------------------------------------------------------------- |
-| `IconPackager/`                       | The command-line tool. `ProjectParser` reads project files, `IconProject` renders and writes the outputs, `FrameLoader`, `Artwork` and `SvgRenderer` produce each frame, and `IconInspector` and `Montage` picture existing icons. |
+| `IconPackager/`                       | The command-line tool. `ProjectParser` reads project files, `IconProject` renders and writes the outputs, `FrameLoader`, `Artwork` and `SvgRenderer` produce each frame, and `IconInspector` and `Montage` picture existing icons. Its `readme.md` is the Pipeline package's page on nuget.org. |
 | `IconPackager/build/`                 | The `.props` and `.targets` the package adds to a consuming project, with `buildMultiTargeting/` for the outer build of a multi-targeting consumer. |
 | `IconPackager/Properties/project.ini` | A sample project file showing the syntax. Its assets are not included.           |
-| `IcoNet/`                             | The library: `IconBuilder` writes `.ico` and `.cur` files, `AnimatedCursorBuilder` writes `.ani` files, `IconReader` reads icons, `BitmapExt` prepares frames. |
+| `IcoNet/`                             | The library: `IconBuilder` writes `.ico` and `.cur` files, `AnimatedCursorBuilder` writes `.ani` files, `IconReader` reads icons, `BitmapExt` prepares frames. Its `readme.md` is the Builder package's page on nuget.org. |
 | `IconPackager.Tests/`                 | xunit tests for the parser, rendering, the atomic write and the library.        |
-| `Directory.Build.props`               | Version, author and licence shared by both packages.                             |
-| `docs/`                               | The project file format reference.                                               |
+| `Directory.Build.props`               | Author, licence and links shared by both packages.                               |
+| `Versions.props`                      | The Builder's and the Pipeline's version numbers, released apart.               |
+| `.github/workflows/build.yml`         | The GitHub Actions build: restore, build, test and pack on Windows, and release on `api/` and `tool/` tags. |
+| `docs/`                               | The project file format reference, and the design for rendering off Windows.     |
 | `eel.svg`                             | A sample Inkscape drawing with a `laughing-eel` element to try `use` on.         |
 | `icon/`                               | The project's own icon: `icon.svg`, the `icons.ini` that renders it, and the rendered `icon.png` and `icon.ico` that the packages and the tool embed. |
 
 ## Building the packages
 
-`dotnet test` runs the suite in `IconPackager.Tests/`. Then:
+Every push to `main` and every pull request is built on GitHub Actions: a Windows runner restores, builds,
+tests and packs the solution in Release, and keeps both `.nupkg` files, the zipped tool and the test results
+with the run for download. These builds carry a CI suffix, such as `0.3.0-ci.42`, and nothing is published.
+
+The two release streams have a version number each in `Versions.props`, since the library changes less
+often than the tool: `BuilderVersion` for the library and `PipelineVersion` for the build step and the tool,
+which bundles the library at the library's own number. To release one, set its number there, commit, and
+tag that commit with the same number:
+
+| Tag           | Releases                                                                                        |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| `api/1.2.3`   | `PatTech.IcoNet.Builder` 1.2.3 to nuget.org.                                                    |
+| `tool/1.2.3`  | `PatTech.IcoNet.Pipeline` 1.2.3 to nuget.org, then a GitHub release for the tag with `IconPackager-1.2.3.zip` attached. |
+
+The tag only decides when to publish. A tag whose number `Versions.props` does not carry fails before
+anything is built, so a forgotten bump cannot republish the previous release under a green build. A number
+with a suffix, such as `1.2.3-beta.1`, makes a prerelease.
+
+The packages reach nuget.org by [Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing),
+so no API key is stored in the repository: each release run trades its GitHub identity for a short-lived key.
+The nuget.org policy names this repository and the workflow file, `.github/workflows/build.yml`, so renaming
+that file stops publishing until the policy is updated to match.
+
+To build locally, `dotnet test` runs the suite in `IconPackager.Tests/`. Then:
 
 ```
 dotnet pack -c Release -o artifacts
 ```
 
-`PatTech.IcoNet.<version>.nupkg` is an ordinary library package. `PatTech.IconPackager.<version>.nupkg` holds the
-published tool under `tools/net10.0/` and the MSBuild files under `build/`, with no `lib/` folder and no
-dependencies, which is what keeps it out of a consuming project's output. The version is set once in
-`Directory.Build.props`.
+`PatTech.IcoNet.Builder.<version>.nupkg` is an ordinary library package. `PatTech.IcoNet.Pipeline.<version>.nupkg`
+holds the published tool under `tools/net10.0/` and the MSBuild files under `build/`, with no `lib/` folder and
+no dependencies, which is what keeps it out of a consuming project's output. Both take their versions
+from `Versions.props`. Each carries its own `readme.md`, written for someone using the package rather than
+building this repository; when a setting or the project format changes, update those alongside this file.
 
 Both packages carry `icon/icon.png` as their package icon and the tool embeds `icon/icon.ico`. Those two
 rendered images are checked in, unlike the icons of a project that uses the build step, because the build

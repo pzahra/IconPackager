@@ -1,0 +1,218 @@
+name: Build
+
+# Every push to main and every pull request is built, tested and packed, with CI versions. Two kinds of tag release:
+#   api/1.2.3   publishes the library package, PatTech.IcoNet.Builder, to nuget.org
+#   tool/1.2.3  publishes the build-step package, PatTech.IcoNet.Pipeline, which carries the tool, and attaches
+#               the zipped tool to a GitHub release for the tag
+#
+# Versions come from Versions.props, not the tag; the tag only decides when to publish. Set the number there,
+# commit, then tag that commit. A tag whose number Versions.props does not carry fails before anything is built:
+# otherwise an unbumped number would pack the last release again, which --skip-duplicate then passes as
+# published, green with nothing shipped. The library and the tool have a number each, released apart.
+#
+# Packages reach nuget.org by Trusted Publishing (OIDC), so no API key is stored: on each release nuget.org mints a
+# short-lived key from this workflow's identity, matched against a trusted-publishing policy bound to the repository
+# owner, this repository and this file's path (.github/workflows/build.yml). Renaming the file breaks publishing.
+on:
+  push:
+    branches: [main]
+    # Broad on purpose: a malformed release tag fails loudly in the version step instead of doing nothing.
+    tags: ['api/*', 'tool/*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a branch cancels its build; a release tag's run is never cancelled part-way.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  DOTNET_NOLOGO: 1
+
+jobs:
+  build:
+    # Rendering uses System.Drawing, which runs only on Windows, so the tests and the packaging need a Windows runner.
+    runs-on: windows-latest
+    outputs:
+      stream: ${{ steps.version.outputs.stream }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          # A release tag names its stream and must carry the number Versions.props gives that stream. Any other
+          # build adds a CI suffix to both numbers, so its packages can never pass for a release.
+          $ref = $env:GITHUB_REF
+          $stream = ''
+          $msbuild = @()
+          if ($ref.StartsWith('refs/tags/')) {
+            if ($ref -notmatch '^refs/tags/(api|tool)/(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$') {
+              throw "A release tag is api/1.2.3 for the library or tool/1.2.3 for the tool, not $ref"
+            }
+            $stream = $Matches[1]
+            $tagged = $Matches[2]
+          }
+          else {
+            $msbuild = @("-p:VersionSuffix=ci.$env:GITHUB_RUN_NUMBER")
+          }
+          function Get-Version($project) {
+            $value = (dotnet msbuild $project -getProperty:Version @msbuild | Select-Object -Last 1).Trim()
+            if ($LASTEXITCODE -ne 0 -or $value -notmatch '^\d+\.\d+\.\d+') { throw "No version for ${project}: $value" }
+            $value
+          }
+          $builder = Get-Version IcoNet/IcoNet.csproj
+          $pipeline = Get-Version IconPackager/IconPackager.csproj
+          $version = if ($stream -eq 'api') { $builder } else { $pipeline }
+          if ($stream -and $version -ne $tagged) {
+            $property = if ($stream -eq 'api') { 'BuilderVersion' } else { 'PipelineVersion' }
+            Write-Host "::error::$($ref.Substring(10)), but Versions.props has $property $version. Set it to $tagged, commit, and tag that commit."
+            exit 1
+          }
+          # AppendAllText writes UTF-8 without a byte-order mark under any PowerShell, as GITHUB_OUTPUT expects.
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "stream=$stream`nmsbuild=$msbuild`nversion=$version`ntool=$pipeline`n")
+          Write-Host "Stream '$stream' $($msbuild): Builder $builder, Pipeline $pipeline"
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --configuration Release --no-restore ${{ steps.version.outputs.msbuild }}
+
+      - name: Test
+        run: dotnet test --configuration Release --no-build --logger trx --results-directory TestResults
+
+      - name: Pack the Builder
+        if: steps.version.outputs.stream != 'tool'
+        run: dotnet pack IcoNet/IcoNet.csproj --configuration Release --no-build ${{ steps.version.outputs.msbuild }} --output artifacts
+
+      - name: Pack the Pipeline
+        if: steps.version.outputs.stream != 'api'
+        run: dotnet pack IconPackager/IconPackager.csproj --configuration Release --no-build ${{ steps.version.outputs.msbuild }} --output artifacts
+
+      - name: Publish the tool
+        if: steps.version.outputs.stream != 'api'
+        shell: pwsh
+        run: |
+          dotnet publish IconPackager/IconPackager.csproj --configuration Release --no-build `
+            ${{ steps.version.outputs.msbuild }} --output publish/IconPackager
+          Get-ChildItem publish/IconPackager -Recurse -Include *.pdb, *.xml | Remove-Item
+          New-Item -ItemType Directory -Force tool | Out-Null
+          # Each entry is named with forward slashes, as the zip format requires. Compress-Archive, and ZipFile under
+          # Windows PowerShell, write backslashes, which other unzippers turn into flat file names.
+          foreach ($assembly in 'System.IO.Compression', 'System.IO.Compression.FileSystem', 'System.IO.Compression.ZipFile') {
+            try { Add-Type -AssemblyName $assembly -ErrorAction Stop } catch { }
+          }
+          $source = (Resolve-Path publish/IconPackager).Path
+          $target = Join-Path $PWD "tool/IconPackager-${{ steps.version.outputs.tool }}.zip"
+          $zip = [IO.Compression.ZipFile]::Open($target, [IO.Compression.ZipArchiveMode]::Create)
+          try {
+            foreach ($file in Get-ChildItem $source -Recurse -File) {
+              $entry = $file.FullName.Substring($source.Length).TrimStart('\', '/').Replace('\', '/')
+              [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $entry)
+            }
+          }
+          finally {
+            $zip.Dispose()
+          }
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v6
+        with:
+          name: packages
+          path: artifacts/*.nupkg
+          if-no-files-found: error
+
+      - name: Upload tool
+        if: steps.version.outputs.stream != 'api'
+        uses: actions/upload-artifact@v6
+        with:
+          name: tool
+          path: tool/*.zip
+          if-no-files-found: error
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-results
+          path: TestResults
+
+  package:
+    # Either tag: its one package goes to nuget.org, with a key minted for this run by Trusted Publishing.
+    needs: build
+    if: needs.build.outputs.stream != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write    # lets the runner request the OIDC token that NuGet/login trades for a key
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: packages
+          path: packages
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: NuGet login
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: pzahra    # the nuget.org account that owns the trusted-publishing policy
+
+      # One push per package, each checked. --skip-duplicate lets a re-run pass a version already published.
+      - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          shopt -s nullglob
+          packages=(packages/*.nupkg)
+          if [ ${#packages[@]} -eq 0 ]; then
+            echo "::error::The build packed nothing to publish."
+            exit 1
+          fi
+          for package in "${packages[@]}"; do
+            dotnet nuget push "$package" --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done
+
+  release:
+    # tool/1.2.3: once the Pipeline package is published, the zipped tool goes on a GitHub release for the tag, so
+    # the two appear together. A version with a suffix is a prerelease.
+    needs: [build, package]
+    if: needs.build.outputs.stream == 'tool'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: tool
+          path: tool
+
+      # A re-run finds the release made and uploads the zip over whatever an interrupted upload left.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" tool/*.zip --repo "$GITHUB_REPOSITORY" --clobber
+            exit
+          fi
+          prerelease=""
+          if [[ "$VERSION" == *-* ]]; then prerelease="--prerelease"; fi
+          gh release create "$TAG" tool/*.zip --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "IconPackager $VERSION" --generate-notes $prerelease
