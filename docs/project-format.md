@@ -43,6 +43,8 @@ source=assets
 A section starts an output file, and its extension says what kind:
 
 - `[name.ico]` builds an icon holding every frame listed in the section.
+- `[name.cur]` builds a Windows cursor. It holds frames exactly like an icon, but the file records a
+  hotspot, so the section must give `hot=x,y` (see below). Cursors may hold several sizes.
 - `[name.png]` writes a single PNG image, for uses that want one bitmap rather than an icon, such as the
   128 px package icon NuGet recommends. The section takes one frame: a later line at the same size
   replaces the earlier one, and a second size is a parse error. The depth is accepted, but the PNG is
@@ -62,8 +64,9 @@ option names are matched without regard to case; values keep theirs.
 |---|---|---|
 | `source` | folder | Where the section's frame files are looked up. Relative to the project file, or absolute. Each section starts at the project file's folder, and repeating `source` appends to the previous folder rather than replacing it. |
 | `output` | `newest`, `overwrite` or `none` | When the output is built. See below. The default is `newest`. |
+| `hot` | `x,y` | The cursor hotspot, in whole pixels. Required for a `[name.cur]` section and a parse error in any other. See below. |
 | `pack` | frame | A 256 × 256 frame, stored PNG-compressed. Equivalent to `256-true`. |
-| `<size>-<depth>` | frame | One frame. `size` is 16, 20, 24, 32, 40, 48, 64, 128 or 256 for an icon; a `.png` output may be larger, such as 512. `depth` is `bw`, `pal`, `rgb` or `true`. |
+| `<size>-<depth>` | frame | One frame. `size` is 16, 20, 24, 32, 40, 48, 64, 128 or 256 for an icon or cursor; a `.png` output may be larger, such as 512. `depth` is `bw`, `pal`, `rgb` or `true`. |
 
 `output` decides whether the section is built at all:
 
@@ -77,6 +80,26 @@ option names are matched without regard to case; values keep theirs.
 An output is written to a temporary file beside its destination and moved into place once complete, so a
 failed or interrupted write leaves the previous file untouched rather than half written with a fresh
 timestamp.
+
+## Cursors
+
+A `[name.cur]` section builds a Windows cursor. A cursor is the same format as an icon with two differences:
+the file is marked as a cursor, and each frame records a hotspot, the pixel that points, such as the tip of
+an arrow.
+
+```ini
+[arrow.cur]
+hot=3,2
+32-true=arrow.svg|use Pointer
+16-true=arrow.svg|use Pointer
+```
+
+- `hot=x,y` gives the hotspot in whole pixels, measured in the largest frame. It is required for a cursor
+  and rejected for an icon or a PNG. A hotspot outside the largest frame is a parse error.
+- When a cursor holds several sizes, the hotspot is scaled to each frame and kept inside it, so a hotspot
+  of `3,2` in a 32 px frame becomes `1,1` in a 16 px frame. For a single-size cursor it is used as written.
+- Frames, depths and the `use`, `snip`, `mask`, `invert` and `overlay` options all work as they do for an
+  icon. The 256 px frame is stored PNG-compressed, which Windows reads from Vista on.
 
 Frames are written to the icon in the order they appear. Size and depth together identify a frame: a
 second line with the same size and depth replaces the first, while two depths at the same size give two

@@ -81,20 +81,36 @@ namespace PatTech.IconPackager {
 			return ok;
 		}
 
-		/// <summary>Writes the output file, all or nothing: the single PNG, or the frames assembled into an icon.</summary>
+		/// <summary>Writes the output file, all or nothing: the single PNG, or the frames assembled into an icon or cursor.</summary>
 		private static void Write(IconDef output, List<(int Size, byte[] Data)> frames) {
 			AtomicFile.Write(output.DestFile, stream => {
 				if (output.Kind == OutputKind.Png) {
 					stream.Write(frames[0].Data);
 					return;
 				}
-				var iconFile = new IconBuilder();
-				foreach (var (size, data) in frames) {
-					iconFile.Add(size, data);
+				var builder = new IconBuilder(output.Kind == OutputKind.Cursor ? IconBuilder.IconType.CUR : IconBuilder.IconType.ICO);
+				if (output.Kind == OutputKind.Cursor) {
+					// The hotspot is given in pixels of the largest frame; each frame scales it to its own size.
+					int largest = frames.Max(f => f.Size);
+					var hot = output.Hotspot!.Value;
+					foreach (var (size, data) in frames) {
+						builder.Add(size, data, Scale(hot.X, size, largest), Scale(hot.Y, size, largest));
+					}
+				}
+				else {
+					foreach (var (size, data) in frames) {
+						builder.Add(size, data);
+					}
 				}
 				using var writer = new BinaryWriter(stream);
-				iconFile.Write(writer);
+				builder.Write(writer);
 			});
+		}
+
+		/// <summary>A hotspot coordinate scaled from the largest frame to a smaller one, kept inside the frame.</summary>
+		private static int Scale(int value, int size, int largest) {
+			int scaled = value * size / largest;
+			return scaled < 0 ? 0 : scaled >= size ? size - 1 : scaled;
 		}
 
 		/// <summary>The montage and exploded frames of an icon output, when asked for. A PNG output is its own picture.</summary>

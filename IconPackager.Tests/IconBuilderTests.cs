@@ -90,6 +90,32 @@ namespace PatTech.IcoNet.Tests {
 		}
 
 		[Fact]
+		public void WritesACursorWithTypeTwoAndItsHotspot() {
+			using var art = Images.Solid(32, Color.Red);
+			var cursor = new IconBuilder(IconBuilder.IconType.CUR);
+			cursor.Add(32, art.GetBmpData(), 5, 3);
+			byte[] file = Images.Bytes(cursor);
+
+			Assert.Equal(2, BitConverter.ToInt16(file, 2));    // CUR, not ICO
+			Assert.Equal(1, BitConverter.ToUInt16(file, 4));
+			Assert.Equal(32, file[6]);                         // width
+			Assert.Equal(5, BitConverter.ToInt16(file, 10));   // hotspot X where an icon records colour planes
+			Assert.Equal(3, BitConverter.ToInt16(file, 12));   // hotspot Y where an icon records the bit count
+			Assert.Equal(5, cursor[0].HotspotX);
+			Assert.Equal(3, cursor[0].HotspotY);
+		}
+
+		[Fact]
+		public void CursorHotspotMustLieWithinTheFrame() {
+			using var art = Images.Solid(16, Color.Red);
+			byte[] dib = art.GetBmpData();
+			var cursor = new IconBuilder(IconBuilder.IconType.CUR);
+			Assert.Throws<ArgumentOutOfRangeException>(() => cursor.Add(16, dib, 16, 0));
+			Assert.Throws<ArgumentOutOfRangeException>(() => cursor.Add(16, dib, 0, -1));
+			Assert.Equal(0, cursor.ImageCount);
+		}
+
+		[Fact]
 		public void TheFrameCountIsBounded() {
 			using var dot = Images.Solid(1, Color.Black);
 			byte[] dib = dot.GetBmpData(1);

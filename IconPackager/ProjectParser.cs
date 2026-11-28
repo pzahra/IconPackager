@@ -16,8 +16,9 @@ namespace PatTech.IconPackager {
 	static class ProjectParser {
 		// Anchored, so that trailing text or an unknown property is reported rather than passed over, and
 		// case-insensitive on the names; values keep their case, since an element name is one.
-		static readonly Regex rxIcoName = new(@"^\[(.+\.(ico|png))\]$", RegexOptions.IgnoreCase);
-		static readonly Regex rxIcoProp = new(@"^(source|output|pack|(16|20|24|32|40|48|64|128|256|512)-(bw|pal|rgb|true))\s*=\s*(.*)$", RegexOptions.IgnoreCase);
+		static readonly Regex rxIcoName = new(@"^\[(.+\.(ico|cur|png))\]$", RegexOptions.IgnoreCase);
+		static readonly Regex rxIcoProp = new(@"^(source|output|hot|pack|(16|20|24|32|40|48|64|128|256|512)-(bw|pal|rgb|true))\s*=\s*(.*)$", RegexOptions.IgnoreCase);
+		static readonly Regex rxHot = new(@"^(\d+)\s*,\s*(\d+)$");
 		// file|param value|param value...  Values run to the next '|' so element names may contain spaces.
 		static readonly Regex rxIcoParam = new(@"^([^|]+?)\s*(?:\|\s*(use|snip|mask|invert|overlay)\s+([^|]+?)\s*)*$", RegexOptions.IgnoreCase);
 		static readonly Regex rxCrop = new(@"^(?:(\d+(?:\.\d+)?)(|mm|in|px)(?:[, ]+|$)){4}$");
@@ -46,7 +47,11 @@ namespace PatTech.IconPackager {
 					ico = new() {
 						Name = name,
 						DestFile = Path.Combine(outputFolder ?? folder, name),
-						Kind = section.Groups[2].Value.Equals("png", StringComparison.OrdinalIgnoreCase) ? OutputKind.Png : OutputKind.Ico,
+						Kind = section.Groups[2].Value.ToLowerInvariant() switch {
+							"png" => OutputKind.Png,
+							"cur" => OutputKind.Cursor,
+							_ => OutputKind.Ico,
+						},
 						LookupFolder = folder,
 						Line = lineNo,
 					};
@@ -78,14 +83,20 @@ namespace PatTech.IconPackager {
 							_ => throw new IconProjectParseError("Parse Error: output must be newest, overwrite or none: " + v, lineNo),
 						};
 						continue;
+					case "hot":
+						if (ico.Kind != OutputKind.Cursor) {
+							throw new IconProjectParseError("Parse Error: hot is only for a .cur output: " + line, lineNo);
+						}
+						ico.Hotspot = ParseHot(v, lineNo);
+						continue;
 				}
 
 				var (size, depth) = p == "pack"
 					? (IconSize.S256, IconDepth.True)
 					: ((IconSize)int.Parse(prop.Groups[2].Value, CultureInfo.InvariantCulture), ParseDepth(prop.Groups[3].Value.ToLowerInvariant()));
 				// Icon frames store width in one byte (0 means 256), so an icon caps at 256; a larger size is for .png only.
-				if (ico.Kind == OutputKind.Ico && (int)size > 256) {
-					throw new IconProjectParseError("Parse Error: an icon frame cannot exceed 256 px: " + line, lineNo);
+				if (ico.Kind != OutputKind.Png && (int)size > 256) {
+					throw new IconProjectParseError("Parse Error: an icon or cursor frame cannot exceed 256 px: " + line, lineNo);
 				}
 				var frame = ParseFrame(v, lineNo);
 				if (ico.Kind == OutputKind.Png && ico.Frames.Count > 0) {
@@ -97,6 +108,19 @@ namespace PatTech.IconPackager {
 					ico.Frames.Clear();
 				}
 				ico.Frames[(size, depth)] = frame;
+			}
+			foreach (var output in outputs) {
+				if (output.Kind != OutputKind.Cursor) continue;
+				if (output.Hotspot is null) {
+					throw new IconProjectParseError("Parse Error: a .cur output needs a hot=x,y hotspot: " + output.Name, output.Line);
+				}
+				if (output.Frames.Count > 0) {
+					int largest = output.Frames.Keys.Max(k => (int)k.Item1);
+					var hot = output.Hotspot.Value;
+					if (hot.X >= largest || hot.Y >= largest) {
+						throw new IconProjectParseError($"Parse Error: hotspot {hot.X},{hot.Y} lies outside the {largest}px cursor: {output.Name}", output.Line);
+					}
+				}
 			}
 			return new IconProject(file, outputs);
 		}
@@ -216,6 +240,17 @@ namespace PatTech.IconPackager {
 				size = percent / 100f;
 			}
 			return new IconOverlay(overlay.Groups[1].Value, position, size);
+		}
+
+		/// <summary>A <c>hot</c> value: the cursor hotspot as <c>x,y</c> in pixels of the largest frame.</summary>
+		private static Point ParseHot(string value, int lineNo) {
+			var hot = rxHot.Match(value);
+			if (!hot.Success) {
+				throw new IconProjectParseError("Parse Error: hot needs two numbers, x,y: " + value, lineNo);
+			}
+			return new Point(
+				int.Parse(hot.Groups[1].Value, CultureInfo.InvariantCulture),
+				int.Parse(hot.Groups[2].Value, CultureInfo.InvariantCulture));
 		}
 	}
 }

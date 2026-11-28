@@ -28,6 +28,7 @@ Working today:
 - 256 px frames stored PNG-compressed; smaller frames stored as bitmaps with a transparency mask at 1-bit
   black and white (`bw`), 8-bit palette (`pal`), 24-bit RGB (`rgb`) or 32-bit ARGB (`true`).
 - Single PNG images at any frame size from the same sources, for NuGet package icons and the like.
+- Windows cursors (`.cur`) from the same frames, with a hotspot (`hot=x,y`) scaled to each frame size.
 - Outputs rebuilt only when the artwork or the project file changed, or on every run, or skipped (`output=`).
 - Colour keys for legacy artwork: a transparent colour (`mask`) and a screen-inverting colour (`invert`),
   with the classic magenta and teal defaults for images that have no alpha channel.
@@ -134,15 +135,16 @@ icon failed, 2 when the command line was not understood and 3 when the tool itse
 
 ## Project files
 
-A project file has one section per output file: `[name.ico]` for an icon, or `[name.png]` for a single
-PNG image such as the 128 px package icon NuGet recommends. Inside a section:
+A project file has one section per output file: `[name.ico]` for an icon, `[name.cur]` for a cursor, or
+`[name.png]` for a single PNG image such as the 128 px package icon NuGet recommends. Inside a section:
 
 | Line                   | Meaning                                                                                        |
 | ---------------------- | ---------------------------------------------------------------------------------------------- |
 | `source=folder`        | Folder the frame files are looked up in, relative to the project file.                         |
 | `output=policy`        | When to build the output: `newest` (the default) when it is missing or a source or the project file is newer, `overwrite` every run, `none` skips the section. |
+| `hot=x,y`              | The cursor hotspot, in pixels of the largest frame. Required for a `.cur`, not allowed elsewhere. |
 | `pack=frame`           | A 256 px frame, stored PNG-compressed.                                                         |
-| `<size>-<depth>=frame` | A frame of that size. Sizes: 16, 20, 24, 32, 40, 48, 64, 128, 256 for an icon; a `.png` output may go larger, such as 512. Depths: `bw`, `pal`, `rgb`, `true`. |
+| `<size>-<depth>=frame` | A frame of that size. Sizes: 16, 20, 24, 32, 40, 48, 64, 128, 256 for an icon or cursor; a `.png` output may go larger, such as 512. Depths: `bw`, `pal`, `rgb`, `true`. |
 
 A frame is a file name followed by options separated by `|`:
 

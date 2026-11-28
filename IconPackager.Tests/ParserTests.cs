@@ -67,8 +67,20 @@ namespace PatTech.IconPackager.Tests {
 		[InlineData("[a.ico]\n32-true=a.svg|overlay Badge", 2)]
 		[InlineData("[a.ico]\n32-true=a.svg|overlay Badge 0", 2)]
 		[InlineData("[a.ico]\n32-true=a.svg|overlay Badge 9 200", 2)]
+		[InlineData("[a.ico]\nhot=5,5\n32-true=a.png", 2)]
+		[InlineData("[a.cur]\n32-true=a.svg|use M", 1)]
+		[InlineData("[a.cur]\nhot=5,x\n32-true=a.svg", 2)]
+		[InlineData("[a.cur]\nhot=40,2\n32-true=a.svg|use M", 1)]
 		public void BadLinesAreParseErrorsAtTheirLine(string text, int line) {
 			Assert.Equal(line, Error(text).Line);
+		}
+
+		[Fact]
+		public void ReadsACursorWithItsHotspot() {
+			using var dir = new TempDir();
+			var output = Parse(dir, "[a.cur]\nhot=5,3\n32-true=a.svg|use Mark\n16-true=a.svg|use Mark\n").Outputs.Single();
+			Assert.Equal(OutputKind.Cursor, output.Kind);
+			Assert.Equal(new Point(5, 3), output.Hotspot);
 		}
 
 		[Fact]

@@ -132,6 +132,24 @@ namespace PatTech.IconPackager.Tests {
 		}
 
 		[Fact]
+		public void RendersACursorWithTheHotspotScaledPerFrame() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "a.png", 32, Color.Red);
+			var project = ProjectParser.Parse(dir.Write("icons.ini", "[a.cur]\nhot=5,3\n32-true=a.png\n16-true=a.png\n"));
+			Assert.True(project.RenderAll(Plain));
+
+			byte[] cur = File.ReadAllBytes(dir.At("a.cur"));
+			Assert.Equal(2, BitConverter.ToInt16(cur, 2));   // CUR
+			Assert.Equal(2, BitConverter.ToUInt16(cur, 4));
+			Assert.Equal(32, cur[6]);                        // first frame is 32 px
+			Assert.Equal(5, BitConverter.ToInt16(cur, 10));  // its hotspot as given
+			Assert.Equal(3, BitConverter.ToInt16(cur, 12));
+			Assert.Equal(16, cur[22]);                       // second frame is 16 px
+			Assert.Equal(2, BitConverter.ToInt16(cur, 26));  // hotspot scaled: 5*16/32
+			Assert.Equal(1, BitConverter.ToInt16(cur, 28));  // 3*16/32
+		}
+
+		[Fact]
 		public void OverlayIsCompositedOverTheBaseAtItsAnchor() {
 			using var dir = new TempDir();
 			dir.Write("a.svg",

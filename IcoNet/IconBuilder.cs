@@ -4,13 +4,14 @@ using System.IO;
 
 namespace PatTech.IcoNet {
 	/// <summary>
-	/// Assembles a Windows icon (<c>.ico</c>) from pre-encoded frames and writes it to a stream.
+	/// Assembles a Windows icon (<c>.ico</c>) or cursor (<c>.cur</c>) from pre-encoded frames and writes it to a stream.
 	/// </summary>
 	/// <remarks>
-	/// Add one frame per size with <see cref="Add"/>, then call <see cref="Write"/>. Frames are written in the
-	/// order they were added. A frame is either a complete PNG file (the convention for 256 px frames) or a
+	/// Add one frame per size with <see cref="Add(int, byte[])"/>, then call <see cref="Write"/>. Frames are written
+	/// in the order they were added. A frame is either a complete PNG file (the convention for 256 px frames) or a
 	/// device-independent bitmap with an AND mask, as produced by <see cref="BitmapExt.GetBmpData(System.Drawing.Bitmap, int)"/>;
-	/// the directory entry's depth and palette size are read from the frame itself.
+	/// the directory entry's depth and palette size are read from the frame itself. A cursor is built by passing
+	/// <see cref="IconType.CUR"/> to the constructor and adding frames with a hotspot.
 	/// </remarks>
 	public class IconBuilder {
 		/// <summary>
@@ -24,17 +25,37 @@ namespace PatTech.IcoNet {
 
 		private readonly List<IconEntry> images = new List<IconEntry>();
 
-		/// <summary>Adds a square frame.</summary>
+		/// <summary>Whether this assembles an icon or a cursor, which decides the header type and the directory entries.</summary>
+		public IconType Type { get; }
+
+		/// <summary>Creates a builder for an icon, or for a cursor when <paramref name="type"/> is <see cref="IconType.CUR"/>.</summary>
+		public IconBuilder(IconType type = IconType.ICO) {
+			Type = type;
+		}
+
+		/// <summary>Adds a square icon frame.</summary>
 		/// <param name="size">Width and height in pixels, from 1 to 256.</param>
 		/// <param name="data">The encoded frame: a PNG file, or a DIB from <see cref="BitmapExt.GetBmpData(System.Drawing.Bitmap, int)"/>, of <paramref name="size"/> pixels.</param>
 		/// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is outside 1 to 256.</exception>
 		/// <exception cref="ArgumentException"><paramref name="data"/> is neither a PNG file nor a DIB, or is not <paramref name="size"/> pixels square.</exception>
 		/// <exception cref="InvalidOperationException">The icon already holds <see cref="MaxFrames"/> frames.</exception>
-		public void Add(int size, byte[] data) {
+		public void Add(int size, byte[] data) => Add(size, data, 0, 0);
+
+		/// <summary>Adds a square frame with a cursor hotspot, in pixels of the frame. The hotspot is recorded only for a cursor.</summary>
+		/// <param name="size">Width and height in pixels, from 1 to 256.</param>
+		/// <param name="data">The encoded frame, of <paramref name="size"/> pixels.</param>
+		/// <param name="hotspotX">Hotspot X, from 0 to <paramref name="size"/> minus 1.</param>
+		/// <param name="hotspotY">Hotspot Y, from 0 to <paramref name="size"/> minus 1.</param>
+		/// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is outside 1 to 256, or a hotspot lies outside the frame.</exception>
+		/// <exception cref="ArgumentException"><paramref name="data"/> is neither a PNG file nor a DIB, or is not <paramref name="size"/> pixels square.</exception>
+		/// <exception cref="InvalidOperationException">The icon already holds <see cref="MaxFrames"/> frames.</exception>
+		public void Add(int size, byte[] data, int hotspotX, int hotspotY) {
 			if (size < 1 || size > 256) throw new ArgumentOutOfRangeException(nameof(size), "Size must be between 1 and 256");
 			if (images.Count == MaxFrames) throw new InvalidOperationException($"An icon holds at most {MaxFrames} frames");
-			if (size == 256) size = 0;
-			images.Add(new IconEntry(this, (byte)size, data));
+			if (hotspotX < 0 || hotspotX >= size) throw new ArgumentOutOfRangeException(nameof(hotspotX), "Hotspot must lie within the frame");
+			if (hotspotY < 0 || hotspotY >= size) throw new ArgumentOutOfRangeException(nameof(hotspotY), "Hotspot must lie within the frame");
+			byte stored = size == 256 ? (byte)0 : (byte)size;
+			images.Add(new IconEntry(this, stored, data, (short)hotspotX, (short)hotspotY));
 		}
 		/// <summary>Position of <paramref name="icon"/> in the directory, or -1 if it does not belong to this icon.</summary>
 		public int IndexOf(IconEntry icon) => images.IndexOf(icon);
@@ -45,7 +66,7 @@ namespace PatTech.IcoNet {
 		/// <param name="writer">Destination, positioned where the file should begin.</param>
 		public void Write(BinaryWriter writer) {
 			writer.Write((short)0);
-			writer.Write((short)IconType.ICO);
+			writer.Write((short)Type);
 			writer.Write(ImageCount);
 			foreach (var icon in images) {
 				icon.WriteEntry(writer);
@@ -59,7 +80,7 @@ namespace PatTech.IcoNet {
 		public enum IconType : short {
 			/// <summary>An icon.</summary>
 			ICO = 1,
-			/// <summary>A cursor. Not produced by <see cref="IconBuilder"/>, which always writes icons.</summary>
+			/// <summary>A cursor, whose directory records a hotspot per frame in place of the colour planes and depth.</summary>
 			CUR = 2,
 		}
 
@@ -87,19 +108,31 @@ namespace PatTech.IcoNet {
 				}
 			}
 
+			/// <summary>Cursor hotspot X in pixels, written in place of the colour planes for a cursor frame.</summary>
+			public short HotspotX { get; }
+			/// <summary>Cursor hotspot Y in pixels, written in place of the bit count for a cursor frame.</summary>
+			public short HotspotY { get; }
+
 			private readonly IconBuilder directory;
 			private readonly byte size;
 			private readonly byte[] data;
 
-			/// <summary>Creates an entry owned by <paramref name="owner"/>. Normally reached through <see cref="IconBuilder.Add"/>.</summary>
+			/// <summary>An entry with no hotspot, for an icon.</summary>
+			public IconEntry(IconBuilder owner, byte size, byte[] data) : this(owner, size, data, 0, 0) { }
+
+			/// <summary>Creates an entry owned by <paramref name="owner"/>. Normally reached through <see cref="IconBuilder.Add(int, byte[], int, int)"/>.</summary>
 			/// <param name="owner">The icon the entry belongs to; used to compute <see cref="Offset"/>.</param>
 			/// <param name="size">Width and height in pixels, with 0 standing for 256.</param>
 			/// <param name="data">The encoded frame, a PNG file or a DIB.</param>
+			/// <param name="hotspotX">Cursor hotspot X; ignored for an icon.</param>
+			/// <param name="hotspotY">Cursor hotspot Y; ignored for an icon.</param>
 			/// <exception cref="ArgumentException"><paramref name="data"/> is neither a PNG file nor a DIB, or is not <paramref name="size"/> pixels square.</exception>
-			public IconEntry(IconBuilder owner, byte size, byte[] data) {
+			public IconEntry(IconBuilder owner, byte size, byte[] data, short hotspotX, short hotspotY) {
 				directory = owner;
 				this.size = size;
 				this.data = data;
+				HotspotX = hotspotX;
+				HotspotY = hotspotY;
 				int pixels = size == 0 ? 256 : size;
 				if (IsPng(data)) {
 					CheckPng(data, pixels);
@@ -157,8 +190,14 @@ namespace PatTech.IcoNet {
 				writer.Write(Height);
 				writer.Write(ColorCount);
 				writer.Write((byte)0); // reserved
-				writer.Write((short)1); // colour planes
-				writer.Write(BitCount);
+				if (directory.Type == IconType.CUR) {
+					writer.Write(HotspotX); // a cursor records the hotspot where an icon records
+					writer.Write(HotspotY); // the colour planes and bit count
+				}
+				else {
+					writer.Write((short)1); // colour planes
+					writer.Write(BitCount);
+				}
 				writer.Write(Length);
 				writer.Write(Offset);
 			}
