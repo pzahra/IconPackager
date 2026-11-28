@@ -39,16 +39,17 @@ namespace PatTech.IconPackager {
 				foreach (var step in animation.Steps) wanted.Add(step.Target!);
 			}
 
-			// Written outputs first, so every cursor an animation keeps as a file is current before it is assembled.
-			// Cursors an animation does not write are rendered when the animation needs them.
+			// Outputs with a file of their own first, then the animations. A section asked for by name is written at its
+			// own name even when it is otherwise only a frame of an animation: it was asked for. Each output is rendered
+			// at most once in the run, so a cursor used several times is rendered, and any failure reported, once.
 			bool ok = true;
-			var written = new Dictionary<IconDef, Encoded>();
-			foreach (var output in outputs.Where(o => wanted.Contains(o) && o.Kind != OutputKind.Animation && o.Writes)) {
-				ok &= RenderImages(output, options, written);
+			var rendered = new Dictionary<IconDef, Encoded?>();
+			bool OwnFile(IconDef o) => o.WritesOwnFile || options.Sections?.Contains(o.Name) == true;
+			foreach (var output in outputs.Where(o => wanted.Contains(o) && o.Kind != OutputKind.Animation && OwnFile(o))) {
+				ok &= RenderImages(output, options, rendered);
 			}
-			var inMemory = new Dictionary<IconDef, Encoded>();
 			foreach (var output in outputs.Where(o => wanted.Contains(o) && o.Kind == OutputKind.Animation)) {
-				ok &= RenderAnimation(output, written, inMemory);
+				ok &= RenderAnimation(output, rendered);
 			}
 			return ok;
 		}
@@ -56,8 +57,17 @@ namespace PatTech.IconPackager {
 		/// <summary>An output's file contents, and whether every frame made it in.</summary>
 		private readonly record struct Encoded(byte[] Bytes, bool Complete);
 
-		/// <summary>Renders an icon, cursor or PNG output when it is due and writes it, recording it in <paramref name="written"/>.</summary>
-		private bool RenderImages(IconDef output, Options options, Dictionary<IconDef, Encoded> written) {
+		/// <summary>An output's contents, rendered on first use in the run and remembered, failure included. Null when no frame rendered.</summary>
+		private Encoded? Rendered(IconDef output, Dictionary<IconDef, Encoded?> rendered) {
+			if (!rendered.TryGetValue(output, out var encoded)) {
+				encoded = Encode(output);
+				rendered[output] = encoded;
+			}
+			return encoded;
+		}
+
+		/// <summary>Renders an icon, cursor or PNG output when it is due and writes it at its own name.</summary>
+		private bool RenderImages(IconDef output, Options options, Dictionary<IconDef, Encoded?> rendered) {
 			if (output.Output == OutputMode.None) {
 				Console.WriteLine($"{output.Name} skipped (output=none)");
 				return true;
@@ -67,14 +77,11 @@ namespace PatTech.IconPackager {
 				// The pictures may still be missing, if they were asked for after the icon was built.
 				return Picture(output, options);
 			}
-			if (Encode(output) is not Encoded encoded) return false;
+			if (Rendered(output, rendered) is not Encoded encoded) return false;
 
 			bool ok = encoded.Complete;
 			try {
-				// An animation's ingredients go into a folder it names, which need not exist yet.
-				if (output.PartOf is not null) Directory.CreateDirectory(Path.GetDirectoryName(output.DestFile)!);
-				AtomicFile.Write(output.DestFile, stream => stream.Write(encoded.Bytes));
-				written[output] = encoded;
+				WriteFile(output.DestFile, encoded.Bytes);
 				ok &= Picture(output, options);
 				// An output missing a frame is still useful, but it must not pass as up to date next time,
 				// or the failure would go unreported until a source changed. Dating it back guarantees a rerun.
@@ -113,18 +120,18 @@ namespace PatTech.IconPackager {
 		}
 
 		/// <summary>
-		/// Assembles an animated cursor from the cursors its steps name, each distinct cursor stored once. A cursor
-		/// written in this run is reused; any other is rendered here without being written. The animation is rebuilt
-		/// when a cursor it keeps as a file was written in this run, when the project file or any cursor's artwork is
-		/// newer than it, or under the usual policy.
+		/// Assembles an animated cursor from the cursors its steps name, each distinct cursor stored once, and writes
+		/// each cursor's copy into the animation's ingredients folder when it has one. A cursor already rendered in
+		/// the run is reused; any other is rendered here. The animation is rebuilt when the project file or any
+		/// cursor's artwork is newer than it, when an ingredient copy is missing or stale, or under the usual policy.
 		/// </summary>
-		private bool RenderAnimation(IconDef output, Dictionary<IconDef, Encoded> written, Dictionary<IconDef, Encoded> inMemory) {
+		private bool RenderAnimation(IconDef output, Dictionary<IconDef, Encoded?> rendered) {
 			if (output.Output == OutputMode.None) {
 				Console.WriteLine($"{output.Name} skipped (output=none)");
 				return true;
 			}
 			var cursors = output.Steps.Select(s => s.Target!).Distinct().ToList();
-			if (!cursors.Any(written.ContainsKey) && IsAnimationUpToDate(output, cursors)) {
+			if (IsAnimationUpToDate(output, cursors)) {
 				Console.WriteLine($"{output.Name} is up to date");
 				return true;
 			}
@@ -132,16 +139,16 @@ namespace PatTech.IconPackager {
 			var builder = new AnimatedCursorBuilder();
 			if (output.Rate is int rate) builder.DefaultRate = rate;
 			var frameOf = new Dictionary<IconDef, int>();
+			var contents = new Dictionary<IconDef, Encoded>();
 			bool complete = true;
 			foreach (var cursor in cursors) {
-				if (!written.TryGetValue(cursor, out var encoded) && !inMemory.TryGetValue(cursor, out encoded)) {
-					if (Encode(cursor) is not Encoded fresh) {
-						int line = output.Steps.First(s => s.Target == cursor).Line;
-						Report.Error(file, line, Report.Frame, $"{output.Name}: frame {cursor.Name} could not be built, so the animation was not written");
-						return false;
-					}
-					inMemory[cursor] = encoded = fresh;
+				// A cursor that failed outright has already been reported, so only the consequence is added here.
+				if (Rendered(cursor, rendered) is not Encoded encoded) {
+					int line = output.Steps.First(s => s.Target == cursor).Line;
+					Report.Error(file, line, Report.Frame, $"{output.Name}: frame {cursor.Name} could not be built, so the animation was not written");
+					return false;
 				}
+				contents[cursor] = encoded;
 				complete &= encoded.Complete;
 				frameOf[cursor] = builder.AddFrame(encoded.Bytes);
 			}
@@ -149,6 +156,12 @@ namespace PatTech.IconPackager {
 				builder.AddStep(frameOf[step.Target!], step.Rate);
 			}
 			try {
+				// The ingredient copies are written whenever the animation is, so the two always match.
+				foreach (var cursor in cursors.Where(c => c.IngredientFile is not null)) {
+					WriteFile(cursor.IngredientFile!, contents[cursor].Bytes);
+					if (!contents[cursor].Complete) File.SetLastWriteTimeUtc(cursor.IngredientFile!, DateTime.UnixEpoch);
+				}
+				Directory.CreateDirectory(Path.GetDirectoryName(output.DestFile)!);
 				AtomicFile.Write(output.DestFile, stream => {
 					using var writer = new BinaryWriter(stream);
 					builder.Write(writer);
@@ -164,14 +177,30 @@ namespace PatTech.IconPackager {
 		}
 
 		/// <summary>
-		/// An animation is current when it exists and is no older than the project file or the artwork of any of its
-		/// cursors. The artwork is checked rather than the cursor files, since a cursor need not be written at all.
+		/// An animation is current when it exists, is no older than the project file or the artwork of any of its
+		/// cursors, and every ingredient copy it keeps exists and is no older than that cursor's artwork. The artwork
+		/// is checked rather than the cursors' own files, since a cursor need not be written at its own name.
 		/// </summary>
 		private bool IsAnimationUpToDate(IconDef output, List<IconDef> cursors) {
 			if (output.Output == OutputMode.Overwrite || !File.Exists(output.DestFile)) return false;
-			var built = File.GetLastWriteTimeUtc(output.DestFile);
-			var sources = cursors.SelectMany(c => c.Frames.Values.Select(f => Path.Combine(c.LookupFolder, f.File))).Prepend(file);
-			return sources.All(s => File.Exists(s) && File.GetLastWriteTimeUtc(s) <= built);
+			if (!IsCurrent(output.DestFile, cursors.SelectMany(Sources))) return false;
+			return cursors.All(c => c.IngredientFile is null || File.Exists(c.IngredientFile) && IsCurrent(c.IngredientFile, Sources(c)));
+		}
+
+		/// <summary>The files an output is rendered from: the project file and each frame's artwork.</summary>
+		private IEnumerable<string> Sources(IconDef output) =>
+			output.Frames.Values.Select(f => Path.Combine(output.LookupFolder, f.File)).Prepend(file);
+
+		/// <summary>A written file is current when every source exists and none is newer than it. A missing source counts as newer.</summary>
+		private static bool IsCurrent(string path, IEnumerable<string> sources) {
+			var written = File.GetLastWriteTimeUtc(path);
+			return sources.All(s => File.Exists(s) && File.GetLastWriteTimeUtc(s) <= written);
+		}
+
+		/// <summary>Writes a file all or nothing, making its folder first, so an output may name a subfolder that does not exist yet.</summary>
+		private static void WriteFile(string path, byte[] bytes) {
+			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+			AtomicFile.Write(path, stream => stream.Write(bytes));
 		}
 
 		/// <summary>The file contents of an output: the single PNG, or the frames assembled into an icon or cursor.</summary>
@@ -207,9 +236,9 @@ namespace PatTech.IconPackager {
 			return scaled < 0 ? 0 : scaled >= size ? size - 1 : scaled;
 		}
 
-		/// <summary>The montage and exploded frames of an icon output, when asked for. A PNG output is its own picture.</summary>
+		/// <summary>The montage and exploded frames of an icon or cursor output, when asked for. A PNG output is its own picture.</summary>
 		private static bool Picture(IconDef output, Options options) {
-			if (output.Kind != OutputKind.Ico || !(options.Montage || options.Explode)) return true;
+			if (output.Kind is not (OutputKind.Ico or OutputKind.Cursor) || !(options.Montage || options.Explode)) return true;
 			return IconInspector.Inspect(output.DestFile, null, options.Montage, options.Explode);
 		}
 
@@ -218,11 +247,7 @@ namespace PatTech.IconPackager {
 		/// and <c>newest</c> renders when the file is missing or older than the project file or any frame
 		/// source. A missing source counts as newer, so its error is reported.
 		/// </summary>
-		private bool IsUpToDate(IconDef output) {
-			if (output.Output == OutputMode.Overwrite || !File.Exists(output.DestFile)) return false;
-			var written = File.GetLastWriteTimeUtc(output.DestFile);
-			var sources = output.Frames.Values.Select(f => Path.Combine(output.LookupFolder, f.File)).Prepend(file);
-			return sources.All(s => File.Exists(s) && File.GetLastWriteTimeUtc(s) <= written);
-		}
+		private bool IsUpToDate(IconDef output) =>
+			output.Output != OutputMode.Overwrite && File.Exists(output.DestFile) && IsCurrent(output.DestFile, Sources(output));
 	}
 }

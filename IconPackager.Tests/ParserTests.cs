@@ -70,7 +70,7 @@ namespace PatTech.IconPackager.Tests {
 		[InlineData("[a.ico]\nhot=5,5\n32-true=a.png", 2)]
 		[InlineData("[a.cur]\n32-true=a.svg|use M", 1)]
 		[InlineData("[a.cur]\nhot=5,x\n32-true=a.svg", 2)]
-		[InlineData("[a.cur]\nhot=40,2\n32-true=a.svg|use M", 1)]
+		[InlineData("[a.cur]\nhot=40,2\n32-true=a.svg|use M", 2)]
 		[InlineData("[a.ico]\n32-true=a.png|hot 3,3", 2)]
 		[InlineData("[a.cur]\nhot=1,1\n16-true=a.svg|hot 16,2", 3)]
 		[InlineData("[a.cur]\n32-true=a.svg|hot 3,3\n16-true=a.svg", 1)]
@@ -85,6 +85,10 @@ namespace PatTech.IconPackager.Tests {
 		[InlineData("[a.cur]\nhot=1,1\n16-true=a.svg\ningredients=x", 4)]
 		[InlineData("[a.cur]\nhot=1,1\n16-true=a.svg\n[s.ani]\ningredients=x\nframe=a.cur\n[t.ani]\nframe=a.cur", 8)]
 		[InlineData("[x/a.cur]\nhot=1,1\n16-true=a.svg\n[a.cur]\nhot=1,1\n16-true=a.svg\n[s.ani]\ningredients=x\nframe=a.cur", 4)]
+		[InlineData("[a.cur]\nhot=99999999999,1\n32-true=a.svg", 2)]
+		[InlineData("[a.cur]\n32-true=a.svg|hot 99999999999,1", 2)]
+		[InlineData("[a.cur]\nhot=1,1\n16-true=a.svg\n[s.ani]\ningredients=..\\escaped\nframe=a.cur", 5)]
+		[InlineData("[a.cur]\nhot=1,1\n16-true=a.svg\n[s.ani]\ningredients=C:\\elsewhere\nframe=a.cur", 5)]
 		public void BadLinesAreParseErrorsAtTheirLine(string text, int line) {
 			Assert.Equal(line, Error(text).Line);
 		}
@@ -103,21 +107,39 @@ namespace PatTech.IconPackager.Tests {
 			Assert.Same(outputs[1], spin.Steps[0].Target);
 			Assert.Same(outputs[2], spin.Steps[1].Target);
 			Assert.Same(outputs[1], spin.Steps[2].Target);
-			// With no ingredients folder the cursors are not written; a cursor no animation names still is.
-			Assert.False(outputs[1].Writes);
-			Assert.False(outputs[2].Writes);
+			// With no ingredients folder and no output= of their own, the cursors exist only inside the animation.
+			Assert.False(outputs[1].WritesOwnFile);
+			Assert.Null(outputs[1].IngredientFile);
+			Assert.False(outputs[2].WritesOwnFile);
 		}
 
 		[Fact]
-		public void AnIngredientsFolderMovesTheAnimationsCursorsIntoIt() {
+		public void AnIngredientsFolderAndACursorsOwnOutputAreSeparateWaysToWriteIt() {
 			using var dir = new TempDir();
 			var outputs = Parse(dir,
-				"[a.cur]\nhot=1,1\n16-true=a.svg\n[solo.cur]\nhot=1,1\n16-true=a.svg\n" +
-				"[spin.ani]\ningredients=frames\nframe=a.cur\n[walk.ani]\ningredients=./frames\nframe=a.cur\n").Outputs;
-			Assert.True(outputs[0].Writes);
-			Assert.Equal(Path.Combine(dir.Root, "frames", "a.cur"), outputs[0].DestFile);
-			Assert.True(outputs[1].Writes);
-			Assert.Equal(dir.At("solo.cur"), outputs[1].DestFile);
+				"[a.cur]\nhot=1,1\n16-true=a.svg\n[b.cur]\noutput=newest\nhot=1,1\n16-true=a.svg\n[solo.cur]\nhot=1,1\n16-true=a.svg\n" +
+				"[spin.ani]\ningredients=frames\nframe=a.cur\nframe=b.cur\n[walk.ani]\ningredients=./frames\nframe=a.cur\n").Outputs;
+			// a.cur lives only as its copy in the folder; b.cur asks for its own file too; solo.cur is an ordinary output.
+			Assert.False(outputs[0].WritesOwnFile);
+			Assert.Equal(Path.Combine(dir.Root, "frames", "a.cur"), outputs[0].IngredientFile);
+			Assert.True(outputs[1].WritesOwnFile);
+			Assert.Equal(dir.At("b.cur"), outputs[1].DestFile);
+			Assert.Equal(Path.Combine(dir.Root, "frames", "b.cur"), outputs[1].IngredientFile);
+			Assert.True(outputs[2].WritesOwnFile);
+			Assert.Null(outputs[2].IngredientFile);
+		}
+
+		[Fact]
+		public void MoreFramesThanAnIconHoldsIsAParseError() {
+			var lines = new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 }
+				.SelectMany(size => new[] { "bw", "pal", "rgb", "true" }.Select(depth => $"{size}-{depth}=a.png"))
+				.Take(PatTech.IcoNet.IconBuilder.MaxFrames + 1);
+			Assert.Equal(1, Error("[a.ico]\n" + string.Join("\n", lines)).Line);
+		}
+
+		[Fact]
+		public void ARateOutOfRangeSaysWhatTheRangeIs() {
+			Assert.Contains("1 to 99999", Error("[s.ani]\nrate=100000\nframe=a.cur").Message);
 		}
 
 		[Fact]

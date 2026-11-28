@@ -62,6 +62,14 @@ namespace PatTech.IcoNet.Tests {
 		}
 
 		[Fact]
+		public void ReadsACursorLikeAnIcon() {
+			var frame = Assert.Single(IconReader.Read(Images.Cursor(Color.Red)).Frames);
+			Assert.Equal(16, frame.Width);
+			using var image = frame.ToBitmap();
+			Assert.Equal(Color.Red.ToArgb(), image.GetPixel(8, 8).ToArgb());
+		}
+
+		[Fact]
 		public void RejectsDataThatIsNotAnIcon() {
 			Assert.Throws<InvalidDataException>(() => IconReader.Read(new byte[] { 1, 2, 3 }));
 			Assert.Throws<InvalidDataException>(() => IconReader.Read(Encoding.ASCII.GetBytes("[app.ico]\n32-true=a.png\n")));

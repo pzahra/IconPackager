@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using PatTech.IcoNet;
 
 namespace PatTech.IconPackager {
 	/// <summary>
@@ -18,7 +19,8 @@ namespace PatTech.IconPackager {
 		// case-insensitive on the names; values keep their case, since an element name is one.
 		static readonly Regex rxIcoName = new(@"^\[(.+\.(ico|cur|ani|png))\]$", RegexOptions.IgnoreCase);
 		static readonly Regex rxIcoProp = new(@"^(source|output|hot|rate|frame|ingredients|pack|(16|20|24|32|40|48|64|128|256|512)-(bw|pal|rgb|true))\s*=\s*(.*)$", RegexOptions.IgnoreCase);
-		static readonly Regex rxHot = new(@"^(\d+)\s*,\s*(\d+)$");
+		// A hotspot lies inside a frame of at most 256 px, so three digits are plenty, and a longer number cannot overflow.
+		static readonly Regex rxHot = new(@"^(\d{1,3})\s*,\s*(\d{1,3})$");
 		// An animation step: a .cur output of the same project, optionally followed by |rate N.
 		static readonly Regex rxStep = new(@"^(.+?\.cur)\s*(?:\|\s*rate\s+(\d+)\s*)?$", RegexOptions.IgnoreCase);
 		static readonly Regex rxRate = new(@"^\d{1,5}$");
@@ -86,12 +88,15 @@ namespace PatTech.IconPackager {
 							"none" => OutputMode.None,
 							_ => throw new IconProjectParseError("Parse Error: output must be newest, overwrite or none: " + v, lineNo),
 						};
+						// An animation's cursor is written at its own name only when its section says so.
+						ico.OutputSet = true;
 						continue;
 					case "hot":
 						if (ico.Kind != OutputKind.Cursor) {
 							throw new IconProjectParseError("Parse Error: hot is only for a .cur output: " + line, lineNo);
 						}
 						ico.Hotspot = ParseHot(v, lineNo);
+						ico.HotLine = lineNo;
 						continue;
 					case "rate":
 						if (ico.Kind != OutputKind.Animation) {
@@ -117,6 +122,7 @@ namespace PatTech.IconPackager {
 							throw new IconProjectParseError("Parse Error: ingredients names a folder for the animation's cursors: " + line, lineNo);
 						}
 						ico.Ingredients = v;
+						ico.IngredientsLine = lineNo;
 						continue;
 				}
 				// An animation is built from the project's cursors, so it holds no image frames of its own.
@@ -152,6 +158,11 @@ namespace PatTech.IconPackager {
 				ico.Frames[(size, depth)] = frame;
 			}
 			foreach (var output in outputs) {
+				// Nine sizes at four depths would make 36 frames, more than an icon or cursor can hold.
+				if ((output.Kind is OutputKind.Ico or OutputKind.Cursor) && output.Frames.Count > IconBuilder.MaxFrames) {
+					throw new IconProjectParseError(
+						$"Parse Error: an icon or cursor holds at most {IconBuilder.MaxFrames} frames, and {output.Name} defines {output.Frames.Count}", output.Line);
+				}
 				if (output.Kind != OutputKind.Cursor) continue;
 				// The section's hot= is the default for frames without their own, so it is needed unless every frame has one.
 				if (output.Hotspot is null) {
@@ -160,10 +171,11 @@ namespace PatTech.IconPackager {
 					}
 				}
 				else if (output.Frames.Count > 0) {
+					// Checked once every frame is known, since hot= may come first, but reported on the hot= line.
 					int largest = output.Frames.Keys.Max(k => (int)k.Item1);
 					var hot = output.Hotspot.Value;
 					if (hot.X >= largest || hot.Y >= largest) {
-						throw new IconProjectParseError($"Parse Error: hotspot {hot.X},{hot.Y} lies outside the {largest}px cursor: {output.Name}", output.Line);
+						throw new IconProjectParseError($"Parse Error: hotspot {hot.X},{hot.Y} lies outside the {largest}px cursor: {output.Name}", output.HotLine);
 					}
 				}
 			}
@@ -174,14 +186,29 @@ namespace PatTech.IconPackager {
 		/// <summary>
 		/// Points each animation step at the cursor section it names, matched by full path so any spelling of the
 		/// name works, and checks that an animation's cursors all hold the same sizes and depths: Windows plays one
-		/// size through every step, and a step without it would show another size's art scaled. Then places each
-		/// cursor an animation uses: into the animation's ingredients folder, or nowhere when it names none.
+		/// size through every step, and a step without it would show another size's art scaled. Then works out
+		/// every file the project writes: each output at its own name where it writes one, and each cursor's copy
+		/// in its animation's ingredients folder, which must lie inside the output folder.
 		/// </summary>
 		private static void ResolveAnimations(List<IconDef> outputs, string outputFolder) {
 			var byPath = outputs.ToDictionary(o => Path.GetFullPath(o.DestFile), StringComparer.OrdinalIgnoreCase);
-			string Placement(IconDef animation) =>
-				animation.Ingredients is null ? "" : Path.GetFullPath(Path.Combine(outputFolder, animation.Ingredients));
-			foreach (var animation in outputs.Where(o => o.Kind == OutputKind.Animation)) {
+			var animations = outputs.Where(o => o.Kind == OutputKind.Animation).ToList();
+
+			// The ingredients folder stays inside the output folder, where Clean and the docs say it is.
+			string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputFolder));
+			var folders = new Dictionary<IconDef, string>();
+			foreach (var animation in animations.Where(a => a.Ingredients is not null)) {
+				string folder = Path.IsPathRooted(animation.Ingredients!)
+					? ""
+					: FullPath(Path.Combine(root, animation.Ingredients!), animation.Ingredients!, animation.IngredientsLine);
+				if (folder.Length == 0 || !IsUnder(folder, root)) {
+					throw new IconProjectParseError("Parse Error: ingredients must name a folder inside the output folder: " + animation.Ingredients, animation.IngredientsLine);
+				}
+				folders[animation] = folder;
+			}
+			string Placement(IconDef animation) => folders.TryGetValue(animation, out var folder) ? folder : "";
+
+			foreach (var animation in animations) {
 				if (animation.Steps.Count == 0) {
 					throw new IconProjectParseError("Parse Error: a .ani output needs at least one frame= step: " + animation.Name, animation.Line);
 				}
@@ -215,19 +242,35 @@ namespace PatTech.IconPackager {
 				}
 			}
 
-			// Move each written ingredient into its animation's folder, then make sure no two written outputs share a file.
-			var written = new Dictionary<string, IconDef>(StringComparer.OrdinalIgnoreCase);
-			foreach (var output in outputs) {
-				if (output.PartOf?.Ingredients is string folder) {
-					output.DestFile = FullPath(Path.Combine(outputFolder, folder, output.Name), output.Name, output.Line);
+			// Every file the project may write, so that no two outputs claim the same one. Each section's own name is
+			// claimed even when it is written only on request, since asking for it by name writes it there. A cursor may
+			// claim one file twice, at its own name and as its copy in an ingredients folder that is the output folder itself.
+			var files = new Dictionary<string, IconDef>(StringComparer.OrdinalIgnoreCase);
+			void Claim(string path, IconDef owner) {
+				if (files.TryGetValue(path, out var other) && other != owner) {
+					throw new IconProjectParseError($"Parse Error: {owner.Name} and {other.Name} would both be written to {path}", owner.Line);
 				}
-				if (!output.Writes) continue;
-				string path = Path.GetFullPath(output.DestFile);
-				if (written.TryGetValue(path, out var other)) {
-					throw new IconProjectParseError($"Parse Error: {output.Name} and {other.Name} would both be written to {path}", output.Line);
-				}
-				written[path] = output;
+				files[path] = owner;
 			}
+			foreach (var output in outputs) Claim(Path.GetFullPath(output.DestFile), output);
+			foreach (var output in outputs) {
+				if (output.PartOf is IconDef animation && folders.TryGetValue(animation, out var folder)) {
+					string copy = FullPath(Path.Combine(folder, output.Name), output.Name, output.Line);
+					if (!IsUnder(copy, folder)) {
+						throw new IconProjectParseError(
+							$"Parse Error: {output.Name} cannot go in the ingredients folder of {animation.Name}; give it a name without a drive or ..", output.Line);
+					}
+					output.IngredientFile = copy;
+					Claim(copy, output);
+				}
+			}
+		}
+
+		/// <summary>Whether <paramref name="path"/> is <paramref name="folder"/> or lies inside it. Both are full paths.</summary>
+		private static bool IsUnder(string path, string folder) {
+			folder = Path.TrimEndingDirectorySeparator(folder);
+			return path.Equals(folder, StringComparison.OrdinalIgnoreCase)
+				|| path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>A cursor's frames as a project file would write them, largest first: <c>32-true, 16-true</c>.</summary>
@@ -236,10 +279,10 @@ namespace PatTech.IconPackager {
 				.OrderByDescending(k => (int)k.Item1).ThenByDescending(k => (int)k.Item2)
 				.Select(k => $"{(int)k.Item1}-{k.Item2 switch { IconDepth.BlackWhite => "bw", IconDepth.Palette => "pal", IconDepth.RGB => "rgb", _ => "true" }}"));
 
-		/// <summary>A rate in jiffies of 1/60 s: a whole number, 1 or more.</summary>
+		/// <summary>A rate in jiffies of 1/60 s: a whole number from 1 to 99999, about 27 minutes.</summary>
 		private static int ParseRate(string value, string line, int lineNo) {
 			if (!rxRate.IsMatch(value) || int.Parse(value, CultureInfo.InvariantCulture) < 1) {
-				throw new IconProjectParseError("Parse Error: rate is a whole number of jiffies (1/60 s), 1 or more: " + line, lineNo);
+				throw new IconProjectParseError("Parse Error: rate is a whole number of jiffies (1/60 s) from 1 to 99999: " + line, lineNo);
 			}
 			return int.Parse(value, CultureInfo.InvariantCulture);
 		}

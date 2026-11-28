@@ -7,8 +7,8 @@ namespace PatTech.IcoNet {
 	/// Assembles a Windows icon (<c>.ico</c>) or cursor (<c>.cur</c>) from pre-encoded frames and writes it to a stream.
 	/// </summary>
 	/// <remarks>
-	/// Add one frame per size with <see cref="Add(int, byte[])"/>, then call <see cref="Write"/>. Frames are written
-	/// in the order they were added. A frame is either a complete PNG file (the convention for 256 px frames) or a
+	/// Add one frame per size with <see cref="Add(int, byte[])"/> for an icon, or <see cref="Add(int, byte[], int, int)"/>
+	/// with its hotspot for a cursor, then call <see cref="Write"/>. Frames are written in the order they were added. A frame is either a complete PNG file (the convention for 256 px frames) or a
 	/// device-independent bitmap with an AND mask, as produced by <see cref="BitmapExt.GetBmpData(System.Drawing.Bitmap, int)"/>;
 	/// the directory entry's depth and palette size are read from the frame itself. A cursor is built by passing
 	/// <see cref="IconType.CUR"/> to the constructor and adding frames with a hotspot.
@@ -28,8 +28,11 @@ namespace PatTech.IcoNet {
 		/// <summary>Whether this assembles an icon or a cursor, which decides the header type and the directory entries.</summary>
 		public IconType Type { get; }
 
+		/// <summary>Creates a builder for an icon.</summary>
+		public IconBuilder() : this(IconType.ICO) { }
+
 		/// <summary>Creates a builder for an icon, or for a cursor when <paramref name="type"/> is <see cref="IconType.CUR"/>.</summary>
-		public IconBuilder(IconType type = IconType.ICO) {
+		public IconBuilder(IconType type) {
 			Type = type;
 		}
 
@@ -38,18 +41,26 @@ namespace PatTech.IcoNet {
 		/// <param name="data">The encoded frame: a PNG file, or a DIB from <see cref="BitmapExt.GetBmpData(System.Drawing.Bitmap, int)"/>, of <paramref name="size"/> pixels.</param>
 		/// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is outside 1 to 256.</exception>
 		/// <exception cref="ArgumentException"><paramref name="data"/> is neither a PNG file nor a DIB, or is not <paramref name="size"/> pixels square.</exception>
-		/// <exception cref="InvalidOperationException">The icon already holds <see cref="MaxFrames"/> frames.</exception>
-		public void Add(int size, byte[] data) => Add(size, data, 0, 0);
+		/// <exception cref="InvalidOperationException">This builds a cursor, whose frames need a hotspot, or the icon already holds <see cref="MaxFrames"/> frames.</exception>
+		public void Add(int size, byte[] data) {
+			if (Type == IconType.CUR) throw new InvalidOperationException("A cursor frame needs a hotspot; use the Add overload that takes one");
+			AddFrame(size, data, 0, 0);
+		}
 
-		/// <summary>Adds a square frame with a cursor hotspot, in pixels of the frame. The hotspot is recorded only for a cursor.</summary>
+		/// <summary>Adds a square cursor frame with its hotspot, in pixels of the frame.</summary>
 		/// <param name="size">Width and height in pixels, from 1 to 256.</param>
 		/// <param name="data">The encoded frame, of <paramref name="size"/> pixels.</param>
 		/// <param name="hotspotX">Hotspot X, from 0 to <paramref name="size"/> minus 1.</param>
 		/// <param name="hotspotY">Hotspot Y, from 0 to <paramref name="size"/> minus 1.</param>
 		/// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is outside 1 to 256, or a hotspot lies outside the frame.</exception>
 		/// <exception cref="ArgumentException"><paramref name="data"/> is neither a PNG file nor a DIB, or is not <paramref name="size"/> pixels square.</exception>
-		/// <exception cref="InvalidOperationException">The icon already holds <see cref="MaxFrames"/> frames.</exception>
+		/// <exception cref="InvalidOperationException">This builds an icon, which has no hotspot, or the cursor already holds <see cref="MaxFrames"/> frames.</exception>
 		public void Add(int size, byte[] data, int hotspotX, int hotspotY) {
+			if (Type != IconType.CUR) throw new InvalidOperationException("An icon frame has no hotspot; build a cursor to give one");
+			AddFrame(size, data, hotspotX, hotspotY);
+		}
+
+		private void AddFrame(int size, byte[] data, int hotspotX, int hotspotY) {
 			if (size < 1 || size > 256) throw new ArgumentOutOfRangeException(nameof(size), "Size must be between 1 and 256");
 			if (images.Count == MaxFrames) throw new InvalidOperationException($"An icon holds at most {MaxFrames} frames");
 			if (hotspotX < 0 || hotspotX >= size) throw new ArgumentOutOfRangeException(nameof(hotspotX), "Hotspot must lie within the frame");
@@ -124,16 +135,19 @@ namespace PatTech.IcoNet {
 			/// <param name="owner">The icon the entry belongs to; used to compute <see cref="Offset"/>.</param>
 			/// <param name="size">Width and height in pixels, with 0 standing for 256.</param>
 			/// <param name="data">The encoded frame, a PNG file or a DIB.</param>
-			/// <param name="hotspotX">Cursor hotspot X; ignored for an icon.</param>
-			/// <param name="hotspotY">Cursor hotspot Y; ignored for an icon.</param>
+			/// <param name="hotspotX">Cursor hotspot X, inside the frame; written only for a cursor.</param>
+			/// <param name="hotspotY">Cursor hotspot Y, inside the frame; written only for a cursor.</param>
+			/// <exception cref="ArgumentOutOfRangeException">A hotspot lies outside the frame.</exception>
 			/// <exception cref="ArgumentException"><paramref name="data"/> is neither a PNG file nor a DIB, or is not <paramref name="size"/> pixels square.</exception>
 			public IconEntry(IconBuilder owner, byte size, byte[] data, short hotspotX, short hotspotY) {
 				directory = owner;
 				this.size = size;
 				this.data = data;
+				int pixels = size == 0 ? 256 : size;
+				if (hotspotX < 0 || hotspotX >= pixels) throw new ArgumentOutOfRangeException(nameof(hotspotX), "Hotspot must lie within the frame");
+				if (hotspotY < 0 || hotspotY >= pixels) throw new ArgumentOutOfRangeException(nameof(hotspotY), "Hotspot must lie within the frame");
 				HotspotX = hotspotX;
 				HotspotY = hotspotY;
-				int pixels = size == 0 ? 256 : size;
 				if (IsPng(data)) {
 					CheckPng(data, pixels);
 					BitCount = 32;

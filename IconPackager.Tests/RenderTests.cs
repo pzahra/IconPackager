@@ -221,6 +221,83 @@ namespace PatTech.IconPackager.Tests {
 		}
 
 		[Fact]
+		public void ACursorsOwnOutputWritesItAtItsNameBesideItsIngredientCopy() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "red.png", 32, Color.Red);
+			var project = ProjectParser.Parse(dir.Write("icons.ini",
+				"[a.cur]\noutput=newest\nhot=2,2\n16-true=red.png\n[s.ani]\ningredients=frames\nframe=a.cur\n"));
+			Assert.True(project.RenderAll(Plain));
+			Assert.Equal(File.ReadAllBytes(dir.At("a.cur")), File.ReadAllBytes(Path.Combine(dir.Root, "frames", "a.cur")));
+		}
+
+		[Fact]
+		public void AskingByNameForACursorThatIsOnlyAFrameWritesItAtItsName() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "red.png", 32, Color.Red);
+			var project = ProjectParser.Parse(dir.Write("icons.ini", "[a.cur]\nhot=2,2\n16-true=red.png\n[s.ani]\nframe=a.cur\n"));
+
+			// A full build leaves the frame inside the animation; asking for it by name writes it on its own.
+			Assert.True(project.RenderAll(Plain));
+			Assert.False(File.Exists(dir.At("a.cur")));
+			File.Delete(dir.At("s.ani"));
+			var options = new Options { Sections = new(StringComparer.OrdinalIgnoreCase) { "a.cur" } };
+			Assert.True(project.RenderAll(options));
+			Assert.True(File.Exists(dir.At("a.cur")));
+			Assert.False(File.Exists(dir.At("s.ani")));
+		}
+
+		[Fact]
+		public void ACursorThatFailsIsReportedOnceHoweverManyAnimationsUseIt() {
+			using var dir = new TempDir();
+			var project = ProjectParser.Parse(dir.Write("icons.ini",
+				"[a.cur]\nhot=2,2\n16-true=missing.png\n[s.ani]\ningredients=ing\nframe=a.cur\n[t.ani]\ningredients=ing\nframe=a.cur\n"));
+			using var errors = new ErrorCapture();
+
+			Assert.False(project.RenderAll(Plain));
+			string text = errors.Text;
+			Assert.Single(text.Split('\n'), l => l.Contains("a.cur: 16px frame"));
+			Assert.Single(text.Split('\n'), l => l.Contains("IP1003"));
+			Assert.Equal(2, text.Split('\n').Count(l => l.Contains("could not be built")));
+			Assert.False(File.Exists(dir.At("s.ani")));
+			Assert.False(File.Exists(dir.At("t.ani")));
+		}
+
+		[Fact]
+		public void AnAnimationWhoseCursorIsShortOfAFrameIsWrittenButDatedBack() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "red.png", 32, Color.Red);
+			var project = ProjectParser.Parse(dir.Write("icons.ini",
+				"[a.cur]\nhot=2,2\n32-true=red.png\n16-true=missing.png\n[s.ani]\nframe=a.cur\n"));
+			using var errors = new ErrorCapture();
+
+			Assert.False(project.RenderAll(Plain));
+			Assert.True(File.Exists(dir.At("s.ani")));
+			Assert.Equal(DateTime.UnixEpoch, File.GetLastWriteTimeUtc(dir.At("s.ani")));
+		}
+
+		[Fact]
+		public void ADeletedIngredientCopyBringsTheAnimationBack() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "red.png", 32, Color.Red);
+			var project = ProjectParser.Parse(dir.Write("icons.ini", "[a.cur]\nhot=2,2\n16-true=red.png\n[s.ani]\ningredients=frames\nframe=a.cur\n"));
+			Assert.True(project.RenderAll(Plain));
+			string copy = Path.Combine(dir.Root, "frames", "a.cur");
+			File.Delete(copy);
+
+			Assert.True(project.RenderAll(Plain));
+			Assert.True(File.Exists(copy));
+		}
+
+		[Fact]
+		public void AnOutputMayNameASubfolderThatDoesNotExistYet() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "red.png", 32, Color.Red);
+			var project = ProjectParser.Parse(dir.Write("icons.ini", "[sub/a.ico]\n16-true=red.png\n"));
+			Assert.True(project.RenderAll(Plain));
+			Assert.True(File.Exists(Path.Combine(dir.Root, "sub", "a.ico")));
+		}
+
+		[Fact]
 		public void AskingForAnAnimationBuildsTheCursorsItNeedsAndNothingElse() {
 			using var dir = new TempDir();
 			Images.WritePng(dir, "red.png", 32, Color.Red);

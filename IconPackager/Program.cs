@@ -89,10 +89,16 @@ namespace PatTech.IconPackager {
 			bool anyProject = false;
 			var matched = options.Sections != null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
 			foreach (var input in inputs) {
-				if (input.EndsWith(".ico", StringComparison.OrdinalIgnoreCase)) {
-					// An icon named by itself gets both pictures; a switch narrows that to one.
+				if (input.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) || input.EndsWith(".cur", StringComparison.OrdinalIgnoreCase)) {
+					// An icon or cursor named by itself gets both pictures; a switch narrows that to one.
 					bool both = !options.Montage && !options.Explode;
 					ok &= IconInspector.Inspect(input, options.OutputFolder, options.Montage || both, options.Explode || both);
+					continue;
+				}
+				if (input.EndsWith(".ani", StringComparison.OrdinalIgnoreCase)) {
+					// Read as a project file it would fail with binary in the message; say plainly what to do instead.
+					Report.Error(input, 0, Report.Icon, "an animated cursor cannot be pictured; picture the cursors it was built from instead");
+					ok = false;
 					continue;
 				}
 

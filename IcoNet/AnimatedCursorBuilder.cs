@@ -34,15 +34,19 @@ namespace PatTech.IcoNet {
 		private readonly List<byte[]> frames = new List<byte[]>();
 		private readonly List<(int Frame, int? Rate)> steps = new List<(int Frame, int? Rate)>();
 
-		/// <summary>Adds a frame and returns its index, for <see cref="AddStep"/>.</summary>
-		/// <param name="cursor">A complete cursor file, such as <see cref="IconBuilder"/> writes for <see cref="IconBuilder.IconType.CUR"/>.</param>
-		/// <exception cref="ArgumentException"><paramref name="cursor"/> is not a cursor file.</exception>
+		/// <summary>Adds a frame and returns its index, for <see cref="AddStep"/>. A frame that no step shows is still written.</summary>
+		/// <param name="cursor">A complete cursor file, such as <see cref="IconBuilder"/> writes for <see cref="IconBuilder.IconType.CUR"/>. It is copied.</param>
+		/// <exception cref="ArgumentNullException"><paramref name="cursor"/> is null.</exception>
+		/// <exception cref="ArgumentException"><paramref name="cursor"/> is not a cursor file, or is shorter than its own directory.</exception>
 		public int AddFrame(byte[] cursor) {
+			if (cursor == null) throw new ArgumentNullException(nameof(cursor));
 			if (cursor.Length < 6 + 16 || BitConverter.ToInt16(cursor, 0) != 0
-				|| BitConverter.ToInt16(cursor, 2) != (short)IconBuilder.IconType.CUR || BitConverter.ToUInt16(cursor, 4) == 0) {
+				|| BitConverter.ToInt16(cursor, 2) != (short)IconBuilder.IconType.CUR || BitConverter.ToUInt16(cursor, 4) == 0
+				|| cursor.Length < 6 + BitConverter.ToUInt16(cursor, 4) * 16) {
 				throw new ArgumentException("Frame is not a cursor file", nameof(cursor));
 			}
-			frames.Add(cursor);
+			// A copy, so that a caller reusing its array afterwards does not change the file.
+			frames.Add((byte[])cursor.Clone());
 			return frames.Count - 1;
 		}
 

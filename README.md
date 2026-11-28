@@ -128,10 +128,10 @@ IconPackager [--out <folder>] [--montage] [--explode] [--section <name>] <icons.
 ```
 
 Project files are built, with their outputs next to them or in the `--out` folder. `--section <name>`,
-which may repeat, builds only the named sections. An `.ico` file is pictured instead: `--montage` writes
-`app.montage.png` with every frame on one sheet, `--explode` writes each frame as `app.<size>-<depth>.png`,
-and an icon named with neither gets both. The montage and explode switches also apply to the icons a
-project file builds. The exit code is 0 only when everything was built, 1 when a project file, frame or
+which may repeat, builds only the named sections. An `.ico` or `.cur` file is pictured instead: `--montage`
+writes `app.montage.png` with every frame on one sheet, `--explode` writes each frame as
+`app.<size>-<depth>.png`, and a file named with neither gets both. The montage and explode switches also apply
+to the icons and cursors a project file builds. The exit code is 0 only when everything was built, 1 when a project file, frame or
 icon failed, 2 when the command line was not understood and 3 when the tool itself failed.
 
 ## Project files
@@ -143,11 +143,11 @@ NuGet recommends. Inside a section:
 | Line                   | Meaning                                                                                        |
 | ---------------------- | ---------------------------------------------------------------------------------------------- |
 | `source=folder`        | Folder the frame files are looked up in, relative to the project file.                         |
-| `output=policy`        | When to build the output: `newest` (the default) when it is missing or a source or the project file is newer, `overwrite` every run, `none` skips the section. |
+| `output=policy`        | When to build the output: `newest` (the default) when it is missing or a source or the project file is newer, `overwrite` every run, `none` skips the section. A cursor an animation names is written at its own name only with an explicit `output=`. |
 | `hot=x,y`              | The cursor hotspot, in pixels of the largest frame, scaled to smaller frames. Required for a `.cur` unless every frame has its own `hot`; not allowed elsewhere. |
 | `rate=N`               | An animated cursor's default step time, in jiffies of 1/60 s; 10 if omitted. `.ani` only. |
 | `frame=name.cur`       | One step of an animated cursor, showing that cursor output of the project; repeat for more steps. `\|rate N` sets the step's own time. `.ani` only. |
-| `ingredients=folder`   | Write an animated cursor's cursors into this folder under the output folder; without it they are built but not written. `.ani` only. |
+| `ingredients=folder`   | Copy an animated cursor's cursors into this folder, inside the output folder, whenever it is built; without it no copies are written. `.ani` only. |
 | `pack=frame`           | A 256 px frame, stored PNG-compressed.                                                         |
 | `<size>-<depth>=frame` | A frame of that size. Sizes: 16, 20, 24, 32, 40, 48, 64, 128, 256 for an icon or cursor; a `.png` output may go larger, such as 512. Depths: `bw`, `pal`, `rgb`, `true`. |
 

@@ -53,8 +53,9 @@ A section starts an output file, and its extension says what kind:
   always 32-bit with alpha.
 
 The name is a path relative to the project file's folder, or to the `--out` folder when one is given, so
-`[icons/app.ico]` writes into an `icons` subfolder, which must already exist. Two sections that name the
-same file, however it is spelt, are a parse error on the second.
+`[icons/app.ico]` writes into an `icons` subfolder, created if need be. Two sections that name the same
+file, however it is spelt, are a parse error on the second. An icon or cursor holds at most 32 frames, so a
+section that defines more is a parse error.
 
 The first line that is not blank or a comment must start a section. A line before it, or a line inside a
 section that is not a recognised property, is a parse error. Section names, property names, depths and
@@ -65,11 +66,11 @@ option names are matched without regard to case; values keep theirs.
 | Property | Value | Meaning |
 |---|---|---|
 | `source` | folder | Where the section's frame files are looked up. Relative to the project file, or absolute. Each section starts at the project file's folder, and repeating `source` appends to the previous folder rather than replacing it. |
-| `output` | `newest`, `overwrite` or `none` | When the output is built. See below. The default is `newest`. |
+| `output` | `newest`, `overwrite` or `none` | When the output is built. See below. The default is `newest`. A cursor that an animation names is written at its own name only when its section gives `output=` itself; see [Animated cursors](#animated-cursors). |
 | `hot` | `x,y` | The cursor hotspot, in whole pixels. Required for a `[name.cur]` section unless every frame has its own `hot`, and a parse error in any other. See [Cursors](#cursors). |
-| `rate` | jiffies | An animated cursor's default step time, in jiffies of 1/60 s. 10 when omitted. Only in a `[name.ani]` section. |
+| `rate` | jiffies | An animated cursor's default step time, in jiffies of 1/60 s, from 1 to 99999. 10 when omitted. Only in a `[name.ani]` section. |
 | `frame` | `name.cur` | One step of an animated cursor, showing that cursor output; `\|rate N` after it sets the step's own time. Only in a `[name.ani]` section. See [Animated cursors](#animated-cursors). |
-| `ingredients` | folder | Where an animated cursor's cursors are written, under the output folder. When omitted they are built but not written. Only in a `[name.ani]` section. |
+| `ingredients` | folder | A folder inside the output folder that gets a copy of each of the animation's cursors whenever the animation is built. When omitted, no copies are written. Only in a `[name.ani]` section. |
 | `pack` | frame | A 256 × 256 frame, stored PNG-compressed. Equivalent to `256-true`. |
 | `<size>-<depth>` | frame | One frame. `size` is 16, 20, 24, 32, 40, 48, 64, 128 or 256 for an icon or cursor; a `.png` output may be larger, such as 512. `depth` is `bw`, `pal`, `rgb` or `true`. |
 
@@ -231,6 +232,8 @@ hot=3,2
   a PNG. A hotspot outside the largest frame is a parse error.
 - When a cursor holds several sizes, the hotspot is scaled to each frame and kept inside it, so a hotspot
   of `3,2` in a 32 px frame becomes `1,1` in a 16 px frame. For a single-size cursor it is used as written.
+  The largest frame is the measure even when it has a hotspot of its own: with `pack=` and `32-true=`, a
+  `hot=31,31` is read in the 256 px frame and becomes `3,3` in the 32 px one.
 - A frame can give its own hotspot with the `hot x,y` option, in that frame's own pixels. It is used as
   written, not scaled, which is what a smaller frame with different art needs. Windows applies the hotspot
   of whichever frame it picks for the pointer size.
@@ -279,21 +282,30 @@ frame=arrow0.cur
   pointer and plays it through every step, so a step without that size would show another size's art scaled.
 - Each cursor keeps its own hotspots, and Windows places every step by its own, so the hotspot can move from
   step to step: an arrow that swings around the pointer keeps its tip on the mouse position throughout.
-- A cursor an animation names is one of its ingredients. By default an ingredient is built in memory and
-  not written at all. `ingredients=folder` writes the animation's cursors into that folder under the output
-  folder, created if need be, so the frames can be kept, shipped or inspected on their own.
-- Animations that share a cursor must agree on where it goes, so naming it from two animations with
-  different `ingredients` is a parse error. A cursor no animation names is an ordinary output.
+- A cursor an animation names is one of its ingredients. It is always built for the animation, and there
+  are two separate ways to have it written as well, both off by default:
+  - `ingredients=folder` on the animation writes a copy of each of its cursors into that folder whenever
+    the animation is built. The folder must lie inside the output folder and is created if need be.
+  - `output=` written on the cursor's own section writes it at its own name, as an ordinary output under
+    that policy. Without an explicit `output=`, the cursor is not written at its own name.
+
+  With neither, the cursor exists only inside the animation. A cursor no animation names is an ordinary
+  output, as always.
+- Asking for a section by name, with `--section` or `IconPackagerSections`, writes it at its own name even
+  when it is otherwise only a frame of an animation: it was asked for. Asking for an animation builds the
+  cursors it needs as well.
+- Animations that share a cursor must agree on where its copy goes, so naming it from two animations with
+  different `ingredients` is a parse error.
 - An animation is rebuilt when the project file or the artwork of any of its cursors is newer than it, or
-  when one of its written cursors was rebuilt. Asking for an animation with `--section` or
-  `IconPackagerSections` builds the cursors it needs as well.
+  when one of its ingredient copies is missing or older than that artwork.
 
 ## Pictures of an icon
 
 Two switches write pictures of an icon beside it, for checking what the depths and masks did to the
-artwork. They apply to every icon a project file builds, and to any `.ico` file named on the command line
-in place of a project file, which is pictured without being rebuilt. An `.ico` named with neither switch
-gets both.
+artwork. They apply to every icon and cursor a project file writes at its own name, and to any `.ico` or
+`.cur` file named on the command line in place of a project file, which is pictured without being rebuilt.
+A file named with neither switch gets both. An animated cursor is not pictured; picture the cursors it was
+built from, and naming a `.ani` on the command line is an error.
 
 - `--montage` writes `name.montage.png`: every frame in directory order on one sheet, each over a
   checkerboard with its size and depth beneath. Frames up to 128 px are magnified by a whole number so
@@ -326,7 +338,7 @@ C:\src\app\icons.ini(5): error IP1002: app.ico: 48px frame from logo.svg: Elemen
 | `IP1003` | An output had no frames left to write.                                                                               |
 | `IP1004` | An output, montage or exploded frame could not be written: missing folder, locked file.                              |
 | `IP1005` | The tool failed with an unexpected exception. The stack trace follows the message.                                   |
-| `IP1006` | An icon file named on the command line, or one just built, could not be read or is not an icon.                      |
+| `IP1006` | An icon or cursor file named on the command line, or one just built, could not be read or is not an icon or cursor; or an animated cursor was named on the command line, which cannot be pictured. |
 | `IP1007` | A section named with `--section` is in none of the project files given.                                              |
 
 An output written without one of its frames is dated back to 1970, so under `output=newest` it never

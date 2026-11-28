@@ -7,7 +7,8 @@ using System.Runtime.InteropServices;
 
 namespace PatTech.IcoNet {
 	/// <summary>
-	/// Reads a Windows icon (<c>.ico</c>) into its frames: the counterpart of <see cref="IconBuilder"/>.
+	/// Reads a Windows icon (<c>.ico</c>) or cursor (<c>.cur</c>) into its frames: the counterpart of <see cref="IconBuilder"/>.
+	/// A cursor's frames are the same as an icon's; only the directory differs, recording each frame's hotspot.
 	/// </summary>
 	/// <remarks>
 	/// Each frame keeps its encoded data, a PNG file or a device-independent bitmap with an AND mask, and
@@ -38,8 +39,10 @@ namespace PatTech.IcoNet {
 		/// <summary>Reads an icon from the bytes of an icon file.</summary>
 		/// <exception cref="InvalidDataException">The data is not an icon, or its directory points outside the data.</exception>
 		public static IconReader Read(byte[] file) {
-			if (file.Length < 6 || BitConverter.ToInt16(file, 0) != 0 || BitConverter.ToInt16(file, 2) != (short)IconBuilder.IconType.ICO) {
-				throw new InvalidDataException("Not an icon file");
+			short type = file.Length < 6 ? (short)0 : BitConverter.ToInt16(file, 2);
+			if (file.Length < 6 || BitConverter.ToInt16(file, 0) != 0
+				|| (type != (short)IconBuilder.IconType.ICO && type != (short)IconBuilder.IconType.CUR)) {
+				throw new InvalidDataException("Not an icon or cursor file");
 			}
 			int count = BitConverter.ToUInt16(file, 4);
 			if (file.Length < 6 + count * 16) throw new InvalidDataException("The icon directory is truncated");

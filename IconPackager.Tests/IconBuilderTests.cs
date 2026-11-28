@@ -106,6 +106,39 @@ namespace PatTech.IcoNet.Tests {
 		}
 
 		[Fact]
+		public void AnIconFrameHasNoHotspotAndACursorFrameNeedsOne() {
+			using var art = Images.Solid(16, Color.Red);
+			byte[] dib = art.GetBmpData();
+			Assert.Throws<InvalidOperationException>(() => new IconBuilder().Add(16, dib, 1, 1));
+			Assert.Throws<InvalidOperationException>(() => new IconBuilder(IconBuilder.IconType.CUR).Add(16, dib));
+		}
+
+		[Fact]
+		public void TheParameterlessConstructorIsStillThereForCompiledCallers() {
+			Assert.NotNull(typeof(IconBuilder).GetConstructor(Type.EmptyTypes));
+		}
+
+		[Fact]
+		public void AnEntryRejectsAHotspotOutsideItsFrame() {
+			using var art = Images.Solid(16, Color.Red);
+			byte[] dib = art.GetBmpData();
+			var cursor = new IconBuilder(IconBuilder.IconType.CUR);
+			Assert.Throws<ArgumentOutOfRangeException>(() => new IconBuilder.IconEntry(cursor, 16, dib, -1, 0));
+			Assert.Throws<ArgumentOutOfRangeException>(() => new IconBuilder.IconEntry(cursor, 16, dib, 0, 16));
+		}
+
+		[Fact]
+		public void ACursorsPngFrameKeepsItsHotspot() {
+			using var art = Images.Solid(256, Color.Blue);
+			var cursor = new IconBuilder(IconBuilder.IconType.CUR);
+			cursor.Add(256, art.GetPngData(), 100, 50);
+			byte[] file = Images.Bytes(cursor);
+			Assert.Equal(0, file[6]);                          // 256 is stored as 0
+			Assert.Equal(100, BitConverter.ToInt16(file, 10));
+			Assert.Equal(50, BitConverter.ToInt16(file, 12));
+		}
+
+		[Fact]
 		public void CursorHotspotMustLieWithinTheFrame() {
 			using var art = Images.Solid(16, Color.Red);
 			byte[] dib = art.GetBmpData();

@@ -19,10 +19,21 @@ namespace PatTech.IconPackager {
 		public List<AnimationStep> Steps = [];
 		/// <summary>For an <see cref="OutputKind.Animation"/>: the folder, under the output folder, its cursors are written into. Null leaves them unwritten.</summary>
 		public string? Ingredients;
+		/// <summary>The project file line of <c>ingredients=</c>, for errors about the folder.</summary>
+		public int IngredientsLine;
 		/// <summary>The animation this cursor is a frame of, or null for a standalone output.</summary>
 		public IconDef? PartOf;
-		/// <summary>Whether the output is written as a file: all are, except the cursors of an animation that names no ingredients folder.</summary>
-		public bool Writes => PartOf is null || PartOf.Ingredients is not null;
+		/// <summary>Where this cursor's copy in its animation's ingredients folder goes, or null when the animation keeps none.</summary>
+		public string? IngredientFile;
+		/// <summary>Whether the section wrote <c>output=</c> itself, rather than taking the default.</summary>
+		public bool OutputSet;
+		/// <summary>The project file line of <c>hot=</c>, for errors about the hotspot.</summary>
+		public int HotLine;
+		/// <summary>
+		/// Whether the output is written at its own name. Every output is, except a cursor that is a frame of an
+		/// animation: that one is written at its own name only when its section asks with an explicit <c>output=</c>.
+		/// </summary>
+		public bool WritesOwnFile => PartOf is null || OutputSet;
 		/// <summary>The project file line the section starts on.</summary>
 		public int Line;
 	}
