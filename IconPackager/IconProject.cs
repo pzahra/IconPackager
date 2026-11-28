@@ -33,82 +33,172 @@ namespace PatTech.IconPackager {
 		/// </summary>
 		/// <returns>True when every frame of every output was rendered and written.</returns>
 		public bool RenderAll(Options options) {
+			// An animation is assembled from the project's cursors, so asking for one asks for its cursors too.
+			var wanted = new HashSet<IconDef>(outputs.Where(o => options.Wants(o.Name)));
+			foreach (var animation in wanted.Where(o => o.Kind == OutputKind.Animation).ToList()) {
+				foreach (var step in animation.Steps) wanted.Add(step.Target!);
+			}
+
+			// Written outputs first, so every cursor an animation keeps as a file is current before it is assembled.
+			// Cursors an animation does not write are rendered when the animation needs them.
 			bool ok = true;
-			foreach (var output in outputs) {
-				if (!options.Wants(output.Name)) continue;
-				if (output.Output == OutputMode.None) {
-					Console.WriteLine($"{output.Name} skipped (output=none)");
-					continue;
-				}
-				if (IsUpToDate(output)) {
-					Console.WriteLine($"{output.Name} is up to date");
-					// The pictures may still be missing, if they were asked for after the icon was built.
-					ok &= Picture(output, options);
-					continue;
-				}
-
-				var frames = new List<(int Size, byte[] Data, Point? Hot)>();
-				bool complete = true;
-				foreach (var ((size, depth), frame) in output.Frames) {
-					try {
-						using var artwork = FrameLoader.Load(output.LookupFolder, frame, (int)size);
-						bool asPng = output.Kind == OutputKind.Png || size is IconSize.S256;
-						frames.Add(((int)size, asPng ? artwork.Image.GetPngData() : artwork.GetBmpData((int)depth), frame.Hotspot));
-					}
-					catch (Exception ex) {
-						Report.Error(file, frame.Line, Report.Frame, $"{output.Name}: {(int)size}px frame from {frame.File}: {ex.Message}");
-						complete = false;
-					}
-				}
-				ok &= complete;
-
-				if (frames.Count == 0) {
-					Report.Error(file, output.Line, Report.Empty, $"{output.Name}: no frames rendered, not written");
-					ok = false;
-					continue;
-				}
-				try {
-					Write(output, frames);
-					ok &= Picture(output, options);
-					// An output missing a frame is still useful, but it must not pass as up to date next time,
-					// or the failure would go unreported until a source changed. Dating it back guarantees a rerun.
-					if (!complete) File.SetLastWriteTimeUtc(output.DestFile, DateTime.UnixEpoch);
-				}
-				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-					Report.Error(file, output.Line, Report.Write, $"{output.Name}: {ex.Message}");
-					ok = false;
-				}
+			var written = new Dictionary<IconDef, Encoded>();
+			foreach (var output in outputs.Where(o => wanted.Contains(o) && o.Kind != OutputKind.Animation && o.Writes)) {
+				ok &= RenderImages(output, options, written);
+			}
+			var inMemory = new Dictionary<IconDef, Encoded>();
+			foreach (var output in outputs.Where(o => wanted.Contains(o) && o.Kind == OutputKind.Animation)) {
+				ok &= RenderAnimation(output, written, inMemory);
 			}
 			return ok;
 		}
 
-		/// <summary>Writes the output file, all or nothing: the single PNG, or the frames assembled into an icon or cursor.</summary>
-		private static void Write(IconDef output, List<(int Size, byte[] Data, Point? Hot)> frames) {
-			AtomicFile.Write(output.DestFile, stream => {
-				if (output.Kind == OutputKind.Png) {
-					stream.Write(frames[0].Data);
-					return;
+		/// <summary>An output's file contents, and whether every frame made it in.</summary>
+		private readonly record struct Encoded(byte[] Bytes, bool Complete);
+
+		/// <summary>Renders an icon, cursor or PNG output when it is due and writes it, recording it in <paramref name="written"/>.</summary>
+		private bool RenderImages(IconDef output, Options options, Dictionary<IconDef, Encoded> written) {
+			if (output.Output == OutputMode.None) {
+				Console.WriteLine($"{output.Name} skipped (output=none)");
+				return true;
+			}
+			if (IsUpToDate(output)) {
+				Console.WriteLine($"{output.Name} is up to date");
+				// The pictures may still be missing, if they were asked for after the icon was built.
+				return Picture(output, options);
+			}
+			if (Encode(output) is not Encoded encoded) return false;
+
+			bool ok = encoded.Complete;
+			try {
+				// An animation's ingredients go into a folder it names, which need not exist yet.
+				if (output.PartOf is not null) Directory.CreateDirectory(Path.GetDirectoryName(output.DestFile)!);
+				AtomicFile.Write(output.DestFile, stream => stream.Write(encoded.Bytes));
+				written[output] = encoded;
+				ok &= Picture(output, options);
+				// An output missing a frame is still useful, but it must not pass as up to date next time,
+				// or the failure would go unreported until a source changed. Dating it back guarantees a rerun.
+				if (!encoded.Complete) File.SetLastWriteTimeUtc(output.DestFile, DateTime.UnixEpoch);
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+				Report.Error(file, output.Line, Report.Write, $"{output.Name}: {ex.Message}");
+				ok = false;
+			}
+			return ok;
+		}
+
+		/// <summary>
+		/// Renders every frame of an output and packs them into its file contents, reporting each frame that fails.
+		/// Null, reported, when no frame rendered at all.
+		/// </summary>
+		private Encoded? Encode(IconDef output) {
+			var frames = new List<(int Size, byte[] Data, Point? Hot)>();
+			bool complete = true;
+			foreach (var ((size, depth), frame) in output.Frames) {
+				try {
+					using var artwork = FrameLoader.Load(output.LookupFolder, frame, (int)size);
+					bool asPng = output.Kind == OutputKind.Png || size is IconSize.S256;
+					frames.Add(((int)size, asPng ? artwork.Image.GetPngData() : artwork.GetBmpData((int)depth), frame.Hotspot));
 				}
-				var builder = new IconBuilder(output.Kind == OutputKind.Cursor ? IconBuilder.IconType.CUR : IconBuilder.IconType.ICO);
-				if (output.Kind == OutputKind.Cursor) {
-					// A frame's own hot is used as written. Otherwise the section's hot=, given in pixels of the largest
-					// frame the section defines, is scaled to the frame; the parser has made sure one of the two exists.
-					int largest = output.Frames.Keys.Max(k => (int)k.Item1);
-					foreach (var (size, data, own) in frames) {
-						var hot = own ?? new Point(
-							Scale(output.Hotspot!.Value.X, size, largest),
-							Scale(output.Hotspot!.Value.Y, size, largest));
-						builder.Add(size, data, hot.X, hot.Y);
+				catch (Exception ex) {
+					Report.Error(file, frame.Line, Report.Frame, $"{output.Name}: {(int)size}px frame from {frame.File}: {ex.Message}");
+					complete = false;
+				}
+			}
+			if (frames.Count == 0) {
+				Report.Error(file, output.Line, Report.Empty, $"{output.Name}: no frames rendered, not written");
+				return null;
+			}
+			return new Encoded(Pack(output, frames), complete);
+		}
+
+		/// <summary>
+		/// Assembles an animated cursor from the cursors its steps name, each distinct cursor stored once. A cursor
+		/// written in this run is reused; any other is rendered here without being written. The animation is rebuilt
+		/// when a cursor it keeps as a file was written in this run, when the project file or any cursor's artwork is
+		/// newer than it, or under the usual policy.
+		/// </summary>
+		private bool RenderAnimation(IconDef output, Dictionary<IconDef, Encoded> written, Dictionary<IconDef, Encoded> inMemory) {
+			if (output.Output == OutputMode.None) {
+				Console.WriteLine($"{output.Name} skipped (output=none)");
+				return true;
+			}
+			var cursors = output.Steps.Select(s => s.Target!).Distinct().ToList();
+			if (!cursors.Any(written.ContainsKey) && IsAnimationUpToDate(output, cursors)) {
+				Console.WriteLine($"{output.Name} is up to date");
+				return true;
+			}
+
+			var builder = new AnimatedCursorBuilder();
+			if (output.Rate is int rate) builder.DefaultRate = rate;
+			var frameOf = new Dictionary<IconDef, int>();
+			bool complete = true;
+			foreach (var cursor in cursors) {
+				if (!written.TryGetValue(cursor, out var encoded) && !inMemory.TryGetValue(cursor, out encoded)) {
+					if (Encode(cursor) is not Encoded fresh) {
+						int line = output.Steps.First(s => s.Target == cursor).Line;
+						Report.Error(file, line, Report.Frame, $"{output.Name}: frame {cursor.Name} could not be built, so the animation was not written");
+						return false;
 					}
+					inMemory[cursor] = encoded = fresh;
 				}
-				else {
-					foreach (var (size, data, _) in frames) {
-						builder.Add(size, data);
-					}
+				complete &= encoded.Complete;
+				frameOf[cursor] = builder.AddFrame(encoded.Bytes);
+			}
+			foreach (var step in output.Steps) {
+				builder.AddStep(frameOf[step.Target!], step.Rate);
+			}
+			try {
+				AtomicFile.Write(output.DestFile, stream => {
+					using var writer = new BinaryWriter(stream);
+					builder.Write(writer);
+				});
+				// A cursor short of a frame leaves a step short of a size, so the animation is rebuilt until it is whole.
+				if (!complete) File.SetLastWriteTimeUtc(output.DestFile, DateTime.UnixEpoch);
+				return complete;
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+				Report.Error(file, output.Line, Report.Write, $"{output.Name}: {ex.Message}");
+				return false;
+			}
+		}
+
+		/// <summary>
+		/// An animation is current when it exists and is no older than the project file or the artwork of any of its
+		/// cursors. The artwork is checked rather than the cursor files, since a cursor need not be written at all.
+		/// </summary>
+		private bool IsAnimationUpToDate(IconDef output, List<IconDef> cursors) {
+			if (output.Output == OutputMode.Overwrite || !File.Exists(output.DestFile)) return false;
+			var built = File.GetLastWriteTimeUtc(output.DestFile);
+			var sources = cursors.SelectMany(c => c.Frames.Values.Select(f => Path.Combine(c.LookupFolder, f.File))).Prepend(file);
+			return sources.All(s => File.Exists(s) && File.GetLastWriteTimeUtc(s) <= built);
+		}
+
+		/// <summary>The file contents of an output: the single PNG, or the frames assembled into an icon or cursor.</summary>
+		private static byte[] Pack(IconDef output, List<(int Size, byte[] Data, Point? Hot)> frames) {
+			if (output.Kind == OutputKind.Png) return frames[0].Data;
+			var builder = new IconBuilder(output.Kind == OutputKind.Cursor ? IconBuilder.IconType.CUR : IconBuilder.IconType.ICO);
+			if (output.Kind == OutputKind.Cursor) {
+				// A frame's own hot is used as written. Otherwise the section's hot=, given in pixels of the largest
+				// frame the section defines, is scaled to the frame; the parser has made sure one of the two exists.
+				int largest = output.Frames.Keys.Max(k => (int)k.Item1);
+				foreach (var (size, data, own) in frames) {
+					var hot = own ?? new Point(
+						Scale(output.Hotspot!.Value.X, size, largest),
+						Scale(output.Hotspot!.Value.Y, size, largest));
+					builder.Add(size, data, hot.X, hot.Y);
 				}
-				using var writer = new BinaryWriter(stream);
+			}
+			else {
+				foreach (var (size, data, _) in frames) {
+					builder.Add(size, data);
+				}
+			}
+			using var stream = new MemoryStream();
+			using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true)) {
 				builder.Write(writer);
-			});
+			}
+			return stream.ToArray();
 		}
 
 		/// <summary>A hotspot coordinate scaled from the largest frame to a smaller one, kept inside the frame.</summary>

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using PatTech.IcoNet;
 using Xunit;
 
@@ -163,6 +164,74 @@ namespace PatTech.IconPackager.Tests {
 			Assert.Equal(16, cur[22]);                       // the 16 px frame keeps its own, not the scaled 12,2
 			Assert.Equal(7, BitConverter.ToInt16(cur, 26));
 			Assert.Equal(7, BitConverter.ToInt16(cur, 28));
+		}
+
+		[Fact]
+		public void AnAnimationIsAssembledFromItsCursorsAndFollowsThem() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "red.png", 32, Color.Red);
+			Images.WritePng(dir, "blue.png", 32, Color.Blue);
+			var project = ProjectParser.Parse(dir.Write("icons.ini",
+				"[spin.ani]\nrate=8\ningredients=frames\nframe=a.cur\nframe=b.cur|rate 20\nframe=a.cur\n" +
+				"[a.cur]\nhot=2,2\n16-true=red.png\n[b.cur]\nhot=2,2\n16-true=blue.png\n"));
+			Assert.True(project.RenderAll(Plain));
+
+			// The cursors are written into the ingredients folder, which is made for them, and the animation stores
+			// each one once, byte for byte.
+			string ani = dir.At("spin.ani");
+			Assert.False(File.Exists(dir.At("a.cur")));
+			var chunks = Riff.Animation(File.ReadAllBytes(ani));
+			Assert.Equal(new[] { 36, 2, 3, 0, 0, 0, 0, 8, 3 }, Riff.Dwords(Riff.Data(chunks, "anih")));
+			Assert.Equal(new[] { 8, 20, 8 }, Riff.Dwords(Riff.Data(chunks, "rate")));
+			Assert.Equal(new[] { 0, 1, 0 }, Riff.Dwords(Riff.Data(chunks, "seq ")));
+			var frames = Riff.Chunks(Riff.Data(chunks, "LIST"), 4);
+			Assert.Equal(File.ReadAllBytes(Path.Combine(dir.Root, "frames", "a.cur")), frames[0].Data);
+			Assert.Equal(File.ReadAllBytes(Path.Combine(dir.Root, "frames", "b.cur")), frames[1].Data);
+
+			// Nothing changed, so nothing is rewritten; a newer source rebuilds its cursor and the animation.
+			var written = File.GetLastWriteTimeUtc(ani);
+			Assert.True(project.RenderAll(Plain));
+			Assert.Equal(written, File.GetLastWriteTimeUtc(ani));
+			File.SetLastWriteTimeUtc(dir.At("blue.png"), written.AddSeconds(5));
+			Assert.True(project.RenderAll(Plain));
+			Assert.True(File.GetLastWriteTimeUtc(ani) > written);
+		}
+
+		[Fact]
+		public void WithoutAnIngredientsFolderTheCursorsAreBuiltButNotWritten() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "red.png", 32, Color.Red);
+			Images.WritePng(dir, "blue.png", 32, Color.Blue);
+			var project = ProjectParser.Parse(dir.Write("icons.ini",
+				"[spin.ani]\nframe=a.cur\nframe=b.cur\n[a.cur]\nhot=2,2\n16-true=red.png\n[b.cur]\nhot=2,2\n16-true=blue.png\n"));
+			Assert.True(project.RenderAll(Plain));
+
+			string ani = dir.At("spin.ani");
+			Assert.Equal(2, Riff.Chunks(Riff.Data(Riff.Animation(File.ReadAllBytes(ani)), "LIST"), 4).Count);
+			Assert.Equal(new[] { "icons.ini", "blue.png", "red.png", "spin.ani" }.OrderBy(n => n),
+				Directory.GetFiles(dir.Root).Select(Path.GetFileName).OrderBy(n => n));
+
+			// With no cursor files to date, the animation follows the cursors' artwork instead.
+			var written = File.GetLastWriteTimeUtc(ani);
+			Assert.True(project.RenderAll(Plain));
+			Assert.Equal(written, File.GetLastWriteTimeUtc(ani));
+			File.SetLastWriteTimeUtc(dir.At("red.png"), written.AddSeconds(5));
+			Assert.True(project.RenderAll(Plain));
+			Assert.True(File.GetLastWriteTimeUtc(ani) > written);
+		}
+
+		[Fact]
+		public void AskingForAnAnimationBuildsTheCursorsItNeedsAndNothingElse() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "red.png", 32, Color.Red);
+			var project = ProjectParser.Parse(dir.Write("icons.ini",
+				"[a.cur]\nhot=2,2\n16-true=red.png\n[other.ico]\n16-true=red.png\n[spin.ani]\ningredients=frames\nframe=a.cur\n"));
+			var options = new Options { Sections = new(StringComparer.OrdinalIgnoreCase) { "spin.ani" } };
+			Assert.True(project.RenderAll(options));
+
+			Assert.True(File.Exists(dir.At("spin.ani")));
+			Assert.True(File.Exists(Path.Combine(dir.Root, "frames", "a.cur")));
+			Assert.False(File.Exists(dir.At("other.ico")));
 		}
 
 		[Fact]

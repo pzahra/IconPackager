@@ -16,9 +16,12 @@ namespace PatTech.IconPackager {
 	static class ProjectParser {
 		// Anchored, so that trailing text or an unknown property is reported rather than passed over, and
 		// case-insensitive on the names; values keep their case, since an element name is one.
-		static readonly Regex rxIcoName = new(@"^\[(.+\.(ico|cur|png))\]$", RegexOptions.IgnoreCase);
-		static readonly Regex rxIcoProp = new(@"^(source|output|hot|pack|(16|20|24|32|40|48|64|128|256|512)-(bw|pal|rgb|true))\s*=\s*(.*)$", RegexOptions.IgnoreCase);
+		static readonly Regex rxIcoName = new(@"^\[(.+\.(ico|cur|ani|png))\]$", RegexOptions.IgnoreCase);
+		static readonly Regex rxIcoProp = new(@"^(source|output|hot|rate|frame|ingredients|pack|(16|20|24|32|40|48|64|128|256|512)-(bw|pal|rgb|true))\s*=\s*(.*)$", RegexOptions.IgnoreCase);
 		static readonly Regex rxHot = new(@"^(\d+)\s*,\s*(\d+)$");
+		// An animation step: a .cur output of the same project, optionally followed by |rate N.
+		static readonly Regex rxStep = new(@"^(.+?\.cur)\s*(?:\|\s*rate\s+(\d+)\s*)?$", RegexOptions.IgnoreCase);
+		static readonly Regex rxRate = new(@"^\d{1,5}$");
 		// file|param value|param value...  Values run to the next '|' so element names may contain spaces.
 		static readonly Regex rxIcoParam = new(@"^([^|]+?)\s*(?:\|\s*(use|snip|mask|invert|overlay|hot)\s+([^|]+?)\s*)*$", RegexOptions.IgnoreCase);
 		static readonly Regex rxCrop = new(@"^(?:(\d+(?:\.\d+)?)(|mm|in|px)(?:[, ]+|$)){4}$");
@@ -50,6 +53,7 @@ namespace PatTech.IconPackager {
 						Kind = section.Groups[2].Value.ToLowerInvariant() switch {
 							"png" => OutputKind.Png,
 							"cur" => OutputKind.Cursor,
+							"ani" => OutputKind.Animation,
 							_ => OutputKind.Ico,
 						},
 						LookupFolder = folder,
@@ -63,7 +67,7 @@ namespace PatTech.IconPackager {
 					continue;
 				}
 				// Only a section can open the file, so anything else here is a heading that did not parse.
-				if (ico is null) throw new IconProjectParseError("Parse Error: expected a [name.ico], [name.cur] or [name.png] section: " + line, lineNo);
+				if (ico is null) throw new IconProjectParseError("Parse Error: expected a [name.ico], [name.cur], [name.ani] or [name.png] section: " + line, lineNo);
 
 				var prop = rxIcoProp.Match(line);
 				if (!prop.Success) {
@@ -89,6 +93,35 @@ namespace PatTech.IconPackager {
 						}
 						ico.Hotspot = ParseHot(v, lineNo);
 						continue;
+					case "rate":
+						if (ico.Kind != OutputKind.Animation) {
+							throw new IconProjectParseError("Parse Error: rate is only for a .ani output: " + line, lineNo);
+						}
+						ico.Rate = ParseRate(v, line, lineNo);
+						continue;
+					case "frame":
+						if (ico.Kind != OutputKind.Animation) {
+							throw new IconProjectParseError("Parse Error: frame is only for a .ani output: " + line, lineNo);
+						}
+						var step = rxStep.Match(v);
+						if (!step.Success) {
+							throw new IconProjectParseError("Parse Error: frame names a .cur output of this project, optionally followed by |rate N: " + line, lineNo);
+						}
+						ico.Steps.Add(new AnimationStep(step.Groups[1].Value, step.Groups[2].Success ? ParseRate(step.Groups[2].Value, line, lineNo) : null, lineNo));
+						continue;
+					case "ingredients":
+						if (ico.Kind != OutputKind.Animation) {
+							throw new IconProjectParseError("Parse Error: ingredients is only for a .ani output: " + line, lineNo);
+						}
+						if (v.Length == 0) {
+							throw new IconProjectParseError("Parse Error: ingredients names a folder for the animation's cursors: " + line, lineNo);
+						}
+						ico.Ingredients = v;
+						continue;
+				}
+				// An animation is built from the project's cursors, so it holds no image frames of its own.
+				if (ico.Kind == OutputKind.Animation) {
+					throw new IconProjectParseError("Parse Error: a .ani output lists frame= steps that name .cur outputs, not image frames: " + line, lineNo);
 				}
 
 				var (size, depth) = p == "pack"
@@ -134,7 +167,81 @@ namespace PatTech.IconPackager {
 					}
 				}
 			}
+			ResolveAnimations(outputs, outputFolder ?? folder);
 			return new IconProject(file, outputs);
+		}
+
+		/// <summary>
+		/// Points each animation step at the cursor section it names, matched by full path so any spelling of the
+		/// name works, and checks that an animation's cursors all hold the same sizes and depths: Windows plays one
+		/// size through every step, and a step without it would show another size's art scaled. Then places each
+		/// cursor an animation uses: into the animation's ingredients folder, or nowhere when it names none.
+		/// </summary>
+		private static void ResolveAnimations(List<IconDef> outputs, string outputFolder) {
+			var byPath = outputs.ToDictionary(o => Path.GetFullPath(o.DestFile), StringComparer.OrdinalIgnoreCase);
+			string Placement(IconDef animation) =>
+				animation.Ingredients is null ? "" : Path.GetFullPath(Path.Combine(outputFolder, animation.Ingredients));
+			foreach (var animation in outputs.Where(o => o.Kind == OutputKind.Animation)) {
+				if (animation.Steps.Count == 0) {
+					throw new IconProjectParseError("Parse Error: a .ani output needs at least one frame= step: " + animation.Name, animation.Line);
+				}
+				IconDef? first = null;
+				foreach (var step in animation.Steps) {
+					string path = FullPath(Path.Combine(outputFolder, step.Cursor), step.Cursor, step.Line);
+					if (!byPath.TryGetValue(path, out var target)) {
+						throw new IconProjectParseError($"Parse Error: no [{step.Cursor}] section in this project: {animation.Name}", step.Line);
+					}
+					if (target.Kind != OutputKind.Cursor) {
+						throw new IconProjectParseError($"Parse Error: {step.Cursor} is not a .cur output: {animation.Name}", step.Line);
+					}
+					step.Target = target;
+					if (first is null) {
+						first = target;
+					}
+					else if (!target.Frames.Keys.ToHashSet().SetEquals(first.Frames.Keys)) {
+						throw new IconProjectParseError(
+							$"Parse Error: every frame of an animation needs the same sizes and depths; {target.Name} has {Describe(target)} but {first.Name} has {Describe(first)}",
+							step.Line);
+					}
+					// A cursor file has one place, so animations that share a cursor must agree where it goes.
+					if (target.PartOf is null) {
+						target.PartOf = animation;
+					}
+					else if (target.PartOf != animation && !string.Equals(Placement(target.PartOf), Placement(animation), StringComparison.OrdinalIgnoreCase)) {
+						throw new IconProjectParseError(
+							$"Parse Error: {target.Name} is a frame of {target.PartOf.Name} and {animation.Name}, which put their ingredients in different places",
+							step.Line);
+					}
+				}
+			}
+
+			// Move each written ingredient into its animation's folder, then make sure no two written outputs share a file.
+			var written = new Dictionary<string, IconDef>(StringComparer.OrdinalIgnoreCase);
+			foreach (var output in outputs) {
+				if (output.PartOf?.Ingredients is string folder) {
+					output.DestFile = FullPath(Path.Combine(outputFolder, folder, output.Name), output.Name, output.Line);
+				}
+				if (!output.Writes) continue;
+				string path = Path.GetFullPath(output.DestFile);
+				if (written.TryGetValue(path, out var other)) {
+					throw new IconProjectParseError($"Parse Error: {output.Name} and {other.Name} would both be written to {path}", output.Line);
+				}
+				written[path] = output;
+			}
+		}
+
+		/// <summary>A cursor's frames as a project file would write them, largest first: <c>32-true, 16-true</c>.</summary>
+		private static string Describe(IconDef cursor) =>
+			cursor.Frames.Count == 0 ? "no frames" : string.Join(", ", cursor.Frames.Keys
+				.OrderByDescending(k => (int)k.Item1).ThenByDescending(k => (int)k.Item2)
+				.Select(k => $"{(int)k.Item1}-{k.Item2 switch { IconDepth.BlackWhite => "bw", IconDepth.Palette => "pal", IconDepth.RGB => "rgb", _ => "true" }}"));
+
+		/// <summary>A rate in jiffies of 1/60 s: a whole number, 1 or more.</summary>
+		private static int ParseRate(string value, string line, int lineNo) {
+			if (!rxRate.IsMatch(value) || int.Parse(value, CultureInfo.InvariantCulture) < 1) {
+				throw new IconProjectParseError("Parse Error: rate is a whole number of jiffies (1/60 s), 1 or more: " + line, lineNo);
+			}
+			return int.Parse(value, CultureInfo.InvariantCulture);
 		}
 
 		/// <summary>The full path of an output, so that two spellings of one file can be told apart.</summary>

@@ -28,7 +28,8 @@ Working today:
 - 256 px frames stored PNG-compressed; smaller frames stored as bitmaps with a transparency mask at 1-bit
   black and white (`bw`), 8-bit palette (`pal`), 24-bit RGB (`rgb`) or 32-bit ARGB (`true`).
 - Single PNG images at any frame size from the same sources, for NuGet package icons and the like.
-- Windows cursors (`.cur`) from the same frames, with a hotspot (`hot=x,y`) scaled to each frame size.
+- Windows cursors (`.cur`) from the same frames, with a hotspot for the whole cursor (`hot=x,y`) or for each frame.
+- Animated cursors (`.ani`) assembled from those cursors, with a rate per step and frames reused across steps.
 - Outputs rebuilt only when the artwork or the project file changed, or on every run, or skipped (`output=`).
 - Colour keys for legacy artwork: a transparent colour (`mask`) and a screen-inverting colour (`invert`),
   with the classic magenta and teal defaults for images that have no alpha channel.
@@ -135,14 +136,18 @@ icon failed, 2 when the command line was not understood and 3 when the tool itse
 
 ## Project files
 
-A project file has one section per output file: `[name.ico]` for an icon, `[name.cur]` for a cursor, or
-`[name.png]` for a single PNG image such as the 128 px package icon NuGet recommends. Inside a section:
+A project file has one section per output file: `[name.ico]` for an icon, `[name.cur]` for a cursor,
+`[name.ani]` for an animated cursor, or `[name.png]` for a single PNG image such as the 128 px package icon
+NuGet recommends. Inside a section:
 
 | Line                   | Meaning                                                                                        |
 | ---------------------- | ---------------------------------------------------------------------------------------------- |
 | `source=folder`        | Folder the frame files are looked up in, relative to the project file.                         |
 | `output=policy`        | When to build the output: `newest` (the default) when it is missing or a source or the project file is newer, `overwrite` every run, `none` skips the section. |
 | `hot=x,y`              | The cursor hotspot, in pixels of the largest frame, scaled to smaller frames. Required for a `.cur` unless every frame has its own `hot`; not allowed elsewhere. |
+| `rate=N`               | An animated cursor's default step time, in jiffies of 1/60 s; 10 if omitted. `.ani` only. |
+| `frame=name.cur`       | One step of an animated cursor, showing that cursor output of the project; repeat for more steps. `\|rate N` sets the step's own time. `.ani` only. |
+| `ingredients=folder`   | Write an animated cursor's cursors into this folder under the output folder; without it they are built but not written. `.ani` only. |
 | `pack=frame`           | A 256 px frame, stored PNG-compressed.                                                         |
 | `<size>-<depth>=frame` | A frame of that size. Sizes: 16, 20, 24, 32, 40, 48, 64, 128, 256 for an icon or cursor; a `.png` output may go larger, such as 512. Depths: `bw`, `pal`, `rgb`, `true`. |
 
@@ -200,6 +205,9 @@ carry XML documentation, so IntelliSense describes each member.
 data, and `ToBitmap` decodes a frame to a 32-bit bitmap, honouring the palette and the transparency mask.
 Pixels that would invert the screen can be painted a colour of your choice or left transparent.
 
+`AnimatedCursorBuilder` packs complete cursor files into an animated `.ani`: add each frame once, then the
+steps that show it, each with its own rate if it needs one.
+
 ## Repository layout
 
 | Path                                  | Contents                                                                         |
@@ -207,7 +215,7 @@ Pixels that would invert the screen can be painted a colour of your choice or le
 | `IconPackager/`                       | The command-line tool. `ProjectParser` reads project files, `IconProject` renders and writes the outputs, `FrameLoader`, `Artwork` and `SvgRenderer` produce each frame, and `IconInspector` and `Montage` picture existing icons. |
 | `IconPackager/build/`                 | The `.props` and `.targets` the package adds to a consuming project, with `buildMultiTargeting/` for the outer build of a multi-targeting consumer. |
 | `IconPackager/Properties/project.ini` | A sample project file showing the syntax. Its assets are not included.           |
-| `IcoNet/`                             | The library: `IconBuilder` writes `.ico` files, `IconReader` reads them, `BitmapExt` prepares frames. |
+| `IcoNet/`                             | The library: `IconBuilder` writes `.ico` and `.cur` files, `AnimatedCursorBuilder` writes `.ani` files, `IconReader` reads icons, `BitmapExt` prepares frames. |
 | `IconPackager.Tests/`                 | xunit tests for the parser, rendering, the atomic write and the library.        |
 | `Directory.Build.props`               | Version, author and licence shared by both packages.                             |
 | `docs/`                               | The project file format reference.                                               |

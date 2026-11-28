@@ -43,8 +43,10 @@ source=assets
 A section starts an output file, and its extension says what kind:
 
 - `[name.ico]` builds an icon holding every frame listed in the section.
-- `[name.cur]` builds a Windows cursor. It holds frames exactly like an icon, but the file records a
-  hotspot, so the section must give `hot=x,y` (see below). Cursors may hold several sizes.
+- `[name.cur]` builds a Windows cursor. It holds frames exactly like an icon, but each frame records a
+  hotspot, given by `hot=x,y` or by a frame's own `hot` option. See [Cursors](#cursors).
+- `[name.ani]` builds an animated cursor whose `frame=` steps show the project's cursors in turn. See
+  [Animated cursors](#animated-cursors).
 - `[name.png]` writes a single PNG image, for uses that want one bitmap rather than an icon, such as the
   128 px package icon NuGet recommends. The section takes one frame: a later line at the same size
   replaces the earlier one, and a second size is a parse error. The depth is accepted, but the PNG is
@@ -64,7 +66,10 @@ option names are matched without regard to case; values keep theirs.
 |---|---|---|
 | `source` | folder | Where the section's frame files are looked up. Relative to the project file, or absolute. Each section starts at the project file's folder, and repeating `source` appends to the previous folder rather than replacing it. |
 | `output` | `newest`, `overwrite` or `none` | When the output is built. See below. The default is `newest`. |
-| `hot` | `x,y` | The cursor hotspot, in whole pixels. Required for a `[name.cur]` section unless every frame has its own `hot`, and a parse error in any other. See below. |
+| `hot` | `x,y` | The cursor hotspot, in whole pixels. Required for a `[name.cur]` section unless every frame has its own `hot`, and a parse error in any other. See [Cursors](#cursors). |
+| `rate` | jiffies | An animated cursor's default step time, in jiffies of 1/60 s. 10 when omitted. Only in a `[name.ani]` section. |
+| `frame` | `name.cur` | One step of an animated cursor, showing that cursor output; `\|rate N` after it sets the step's own time. Only in a `[name.ani]` section. See [Animated cursors](#animated-cursors). |
+| `ingredients` | folder | Where an animated cursor's cursors are written, under the output folder. When omitted they are built but not written. Only in a `[name.ani]` section. |
 | `pack` | frame | A 256 × 256 frame, stored PNG-compressed. Equivalent to `256-true`. |
 | `<size>-<depth>` | frame | One frame. `size` is 16, 20, 24, 32, 40, 48, 64, 128 or 256 for an icon or cursor; a `.png` output may be larger, such as 512. `depth` is `bw`, `pal`, `rgb` or `true`. |
 
@@ -80,39 +85,6 @@ option names are matched without regard to case; values keep theirs.
 An output is written to a temporary file beside its destination and moved into place once complete, so a
 failed or interrupted write leaves the previous file untouched rather than half written with a fresh
 timestamp.
-
-## Cursors
-
-A `[name.cur]` section builds a Windows cursor. A cursor is the same format as an icon with two differences:
-the file is marked as a cursor, and each frame records a hotspot, the pixel that points, such as the tip of
-an arrow.
-
-```ini
-[arrow.cur]
-hot=3,2
-32-true=arrow.svg|use Pointer
-16-true=arrow.svg|use Pointer
-```
-
-- `hot=x,y` gives the hotspot in whole pixels, measured in the largest frame. It is rejected for an icon or
-  a PNG. A hotspot outside the largest frame is a parse error.
-- When a cursor holds several sizes, the hotspot is scaled to each frame and kept inside it, so a hotspot
-  of `3,2` in a 32 px frame becomes `1,1` in a 16 px frame. For a single-size cursor it is used as written.
-- A frame can give its own hotspot with the `hot x,y` option, in that frame's own pixels. It is used as
-  written, not scaled, which is what a smaller frame with different art needs. Windows applies the hotspot
-  of whichever frame it picks for the pointer size.
-- The section's `hot=` is the default for frames without their own, so it may be left out when every frame
-  has one; otherwise it is required. A frame hotspot outside its frame is a parse error.
-- Frames, depths and the `use`, `snip`, `mask`, `invert` and `overlay` options all work as they do for an
-  icon. The 256 px frame is stored PNG-compressed, which Windows reads from Vista on.
-
-A wand whose small frame is just the sparkle, so the point moves:
-
-```ini
-[wand.cur]
-32-true=wand.svg|use Wand|hot 24,4
-16-true=wand.svg|use Sparkle|hot 7,7
-```
 
 Frames are written to the icon in the order they appear. Size and depth together identify a frame: a
 second line with the same size and depth replaces the first, while two depths at the same size give two
@@ -241,6 +213,80 @@ the same file: `use Pool` for the plain one, `use Pool|overlay Badge 9` for the 
   first.
 - The 256 px frame is stored as PNG. All other frames are stored as bitmaps at the requested depth with a
   1-bit transparency mask derived from the alpha channel.
+
+## Cursors
+
+A `[name.cur]` section builds a Windows cursor. A cursor is the same format as an icon with two differences:
+the file is marked as a cursor, and each frame records a hotspot, the pixel that points, such as the tip of
+an arrow.
+
+```ini
+[arrow.cur]
+hot=3,2
+32-true=arrow.svg|use Pointer
+16-true=arrow.svg|use Pointer
+```
+
+- `hot=x,y` gives the hotspot in whole pixels, measured in the largest frame. It is rejected for an icon or
+  a PNG. A hotspot outside the largest frame is a parse error.
+- When a cursor holds several sizes, the hotspot is scaled to each frame and kept inside it, so a hotspot
+  of `3,2` in a 32 px frame becomes `1,1` in a 16 px frame. For a single-size cursor it is used as written.
+- A frame can give its own hotspot with the `hot x,y` option, in that frame's own pixels. It is used as
+  written, not scaled, which is what a smaller frame with different art needs. Windows applies the hotspot
+  of whichever frame it picks for the pointer size.
+- The section's `hot=` is the default for frames without their own, so it may be left out when every frame
+  has one; otherwise it is required. A frame hotspot outside its frame is a parse error.
+- Frames, depths and the `use`, `snip`, `mask`, `invert` and `overlay` options all work as they do for an
+  icon. The 256 px frame is stored PNG-compressed, which Windows reads from Vista on.
+
+A wand whose small frame is just the sparkle, so the point moves:
+
+```ini
+[wand.cur]
+32-true=wand.svg|use Wand|hot 24,4
+16-true=wand.svg|use Sparkle|hot 7,7
+```
+
+## Animated cursors
+
+A `[name.ani]` section builds an animated cursor. An animated cursor is a run of complete cursors shown in
+turn, so the section holds no image frames of its own. Each `frame=` line is a step that shows one of the
+project's `.cur` outputs.
+
+```ini
+[arrow0.cur]
+32-true=arrow.svg|use Up|hot 16,2
+16-true=arrow.svg|use Up|hot 8,1
+
+[arrow1.cur]
+32-true=arrow.svg|use UpRight|hot 26,6
+16-true=arrow.svg|use UpRight|hot 13,3
+
+[spinner.ani]
+rate=10
+ingredients=spinner-frames
+frame=arrow0.cur
+frame=arrow1.cur|rate 20
+frame=arrow0.cur
+```
+
+- Each `frame=` line adds one step, played in the order written. It names a `[name.cur]` section of the same
+  project file, in any spelling of its path, before or after the animation.
+- `rate=N` sets how long each step shows, in jiffies of 1/60 s; the default is 10. A step's own `|rate N`
+  overrides it for that step.
+- Naming a cursor again reuses it. Each cursor is stored once in the animation, and the steps point at it.
+- Every cursor an animation names must hold the same sizes and depths. Windows picks one size for the
+  pointer and plays it through every step, so a step without that size would show another size's art scaled.
+- Each cursor keeps its own hotspots, and Windows places every step by its own, so the hotspot can move from
+  step to step: an arrow that swings around the pointer keeps its tip on the mouse position throughout.
+- A cursor an animation names is one of its ingredients. By default an ingredient is built in memory and
+  not written at all. `ingredients=folder` writes the animation's cursors into that folder under the output
+  folder, created if need be, so the frames can be kept, shipped or inspected on their own.
+- Animations that share a cursor must agree on where it goes, so naming it from two animations with
+  different `ingredients` is a parse error. A cursor no animation names is an ordinary output.
+- An animation is rebuilt when the project file or the artwork of any of its cursors is newer than it, or
+  when one of its written cursors was rebuilt. Asking for an animation with `--section` or
+  `IconPackagerSections` builds the cursors it needs as well.
 
 ## Pictures of an icon
 

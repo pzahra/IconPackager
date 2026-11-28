@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
@@ -81,5 +83,50 @@ namespace PatTech.IconPackager.Tests {
 			}
 			return stream.ToArray();
 		}
+
+		/// <summary>The bytes of the animated cursor file <paramref name="animation"/> would write.</summary>
+		public static byte[] Bytes(AnimatedCursorBuilder animation) {
+			using var stream = new MemoryStream();
+			using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true)) {
+				animation.Write(writer);
+			}
+			return stream.ToArray();
+		}
+
+		/// <summary>A one-frame 16 px cursor file with its hotspot at the top-left.</summary>
+		public static byte[] Cursor(Color colour) {
+			using var art = Solid(16, colour);
+			var cursor = new IconBuilder(IconBuilder.IconType.CUR);
+			cursor.Add(16, art.GetBmpData(), 0, 0);
+			return Bytes(cursor);
+		}
+	}
+
+	/// <summary>Reads RIFF chunks, enough to check an animated cursor's structure.</summary>
+	static class Riff {
+		/// <summary>The chunks from <paramref name="start"/> on: after "RIFF", the size and the form type, or after a LIST's type.</summary>
+		public static List<(string Id, byte[] Data)> Chunks(byte[] data, int start) {
+			var chunks = new List<(string Id, byte[] Data)>();
+			for (int p = start; p + 8 <= data.Length;) {
+				string id = Encoding.ASCII.GetString(data, p, 4);
+				int length = BitConverter.ToInt32(data, p + 4);
+				chunks.Add((id, data[(p + 8)..(p + 8 + length)]));
+				p += 8 + length + length % 2;
+			}
+			return chunks;
+		}
+
+		/// <summary>The chunks of an ACON file, checking its RIFF header on the way.</summary>
+		public static List<(string Id, byte[] Data)> Animation(byte[] file) {
+			Assert.Equal("RIFF", Encoding.ASCII.GetString(file, 0, 4));
+			Assert.Equal(file.Length - 8, BitConverter.ToInt32(file, 4));
+			Assert.Equal("ACON", Encoding.ASCII.GetString(file, 8, 4));
+			return Chunks(file, 12);
+		}
+
+		/// <summary>The data of the one chunk with this id.</summary>
+		public static byte[] Data(List<(string Id, byte[] Data)> chunks, string id) => chunks.Single(c => c.Id == id).Data;
+
+		public static int[] Dwords(byte[] data) => Enumerable.Range(0, data.Length / 4).Select(i => BitConverter.ToInt32(data, i * 4)).ToArray();
 	}
 }
