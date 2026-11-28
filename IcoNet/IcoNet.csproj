@@ -23,7 +23,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Only for BitmapExt, the Windows conveniences; everything else is plain arrays and runs anywhere. -->
     <PackageReference Include="System.Drawing.Common" Version="10.0.3" />
+    <!-- PNG in and out: managed ports of stb_image and stb_image_write, public domain, no native code. -->
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
+    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
   </ItemGroup>
+
 
 </Project>

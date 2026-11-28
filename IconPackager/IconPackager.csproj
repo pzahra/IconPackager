@@ -32,8 +32,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Svg" Version="3.4.7" />
-    <PackageReference Include="System.Drawing.Common" Version="10.0.3" />
+    <!--
+      Rendering on every platform. SkiaSharp brings its Windows and macOS natives itself; the Linux ones are the build
+      without system dependencies, so the tool runs in slim containers that lack fontconfig.
+    -->
+    <PackageReference Include="SkiaSharp" Version="4.158.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.158.0" />
+    <PackageReference Include="Svg.Skia" Version="5.2.4" />
+    <!-- The resolution a raster file records, which a snip in millimetres needs and Skia does not report. -->
+    <PackageReference Include="MetadataExtractor" Version="2.9.3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -55,6 +62,26 @@
     <!-- The package's page on nuget.org, written for someone adding the build step rather than building this repository. -->
     <None Update="readme.md" Pack="true" PackagePath="\" />
   </ItemGroup>
+
+  <!--
+    Skia's native libraries come for seventeen platforms, five to seven megabytes each. The publish keeps only the
+    ones in use: Windows and Linux (glibc) on x64 and Arm64, and macOS. Musl builds such as Alpine are left out with
+    the rest, which never reach the package or the release zip.
+  -->
+  <PropertyGroup>
+    <IconPackagerNativeRuntimes>;win-x64;win-arm64;osx;linux-x64;linux-arm64;</IconPackagerNativeRuntimes>
+  </PropertyGroup>
+  <!-- Only native libraries, runtimes/<rid>/native/: runtimes/win/lib/ holds managed assemblies System.Drawing needs. -->
+  <Target Name="KeepSupportedNativeRuntimes" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_PublishedRuntimeFile Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').StartsWith('runtimes/'))">
+        <Rid>$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').Split('/')[1])</Rid>
+        <Kind>$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').Split('/')[2])</Kind>
+      </_PublishedRuntimeFile>
+      <_UnsupportedNative Include="@(_PublishedRuntimeFile)" Condition="'%(Kind)' == 'native' and !$(IconPackagerNativeRuntimes.Contains(';%(Rid);'))" />
+      <ResolvedFileToPublish Remove="@(_UnsupportedNative)" />
+    </ItemGroup>
+  </Target>
 
   <!--
     Publishes the app and puts the whole publish folder under tools/<tfm>/ in the package. Pack appends

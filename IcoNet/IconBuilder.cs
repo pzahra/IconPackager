@@ -9,7 +9,7 @@ namespace PatTech.IcoNet {
 	/// <remarks>
 	/// Add one frame per size with <see cref="Add(int, byte[])"/> for an icon, or <see cref="Add(int, byte[], int, int)"/>
 	/// with its hotspot for a cursor, then call <see cref="Write"/>. Frames are written in the order they were added. A frame is either a complete PNG file (the convention for 256 px frames) or a
-	/// device-independent bitmap with an AND mask, as produced by <see cref="BitmapExt.GetBmpData(System.Drawing.Bitmap, int)"/>;
+	/// device-independent bitmap with an AND mask, as produced by <see cref="BitmapExt.GetBmpData(ArgbImage, int)"/>;
 	/// the directory entry's depth and palette size are read from the frame itself. A cursor is built by passing
 	/// <see cref="IconType.CUR"/> to the constructor and adding frames with a hotspot.
 	/// </remarks>
@@ -38,7 +38,7 @@ namespace PatTech.IcoNet {
 
 		/// <summary>Adds a square icon frame.</summary>
 		/// <param name="size">Width and height in pixels, from 1 to 256.</param>
-		/// <param name="data">The encoded frame: a PNG file, or a DIB from <see cref="BitmapExt.GetBmpData(System.Drawing.Bitmap, int)"/>, of <paramref name="size"/> pixels.</param>
+		/// <param name="data">The encoded frame: a PNG file, or a DIB from <see cref="BitmapExt.GetBmpData(ArgbImage, int)"/>, of <paramref name="size"/> pixels.</param>
 		/// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is outside 1 to 256.</exception>
 		/// <exception cref="ArgumentException"><paramref name="data"/> is neither a PNG file nor a DIB, or is not <paramref name="size"/> pixels square.</exception>
 		/// <exception cref="InvalidOperationException">This builds a cursor, whose frames need a hotspot, or the icon already holds <see cref="MaxFrames"/> frames.</exception>

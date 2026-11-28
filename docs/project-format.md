@@ -114,7 +114,7 @@ file|option value|option value
 
 - `file` is relative to the section's `source` folder. Spaces around each `|` are ignored.
 - A file ending in `.svg` (in any case) is rendered as vector artwork. Any other file is opened as a raster
-  image through System.Drawing, which covers PNG, BMP, GIF, JPEG and TIFF.
+  image, which may be a PNG or a BMP.
 - An option is its name, a space, then its value. The value runs to the next `|` or the end of the line,
   so it may contain spaces.
 - An unknown option, or an option without a value, is a parse error.
@@ -175,7 +175,7 @@ parse error. The value `none` switches a key off.
 
 - Pixels are matched exactly, on the source pixels before any cropping or scaling, so a key never bleeds
   into the pixels around it.
-- When neither option is written, artwork without an alpha channel (a 24-bit BMP, a JPEG, an opaque PNG)
+- When neither option is written, artwork without an alpha channel (a 24-bit BMP or an opaque PNG)
   gets the classic defaults: magenta (`#ff00ff`) is transparent and teal (`#008080`) inverts. Artwork that
   can express transparency itself, such as a 32-bit PNG or an SVG, is left as drawn unless a key is
   written for it.
@@ -210,7 +210,8 @@ the same file: `use Pool` for the plain one, `use Pool|overlay Badge 9` for the 
 - **SVG, whole page** (no `use` or `snip`): the page is fitted inside the square frame with its aspect
   ratio preserved, leaving transparent margins.
 - **SVG, element or region**: the element's bounds or the `snip` region is fitted the same way.
-- **Raster**: the image, or its `snip` region, is resized to the square frame with bicubic resampling. The
+- **Raster**: the image, or its `snip` region, is resized to the square frame, averaged when shrinking and
+  interpolated with a cubic when enlarging. The
   aspect ratio is not preserved, so a non-square image is stretched. Use `snip` to cut a square region
   first.
 - The 256 px frame is stored as PNG. All other frames are stored as bitmaps at the requested depth with a

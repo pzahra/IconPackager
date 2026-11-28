@@ -7,8 +7,8 @@ namespace PatTech.IcoNet.Tests {
 	public class IconBuilderTests {
 		[Fact]
 		public void WritesTheDirectoryAndFramesInOrder() {
-			using var small = Images.Solid(16, Color.Red);
-			using var big = Images.Solid(256, Color.Blue);
+			var small = Images.Solid(16, Color.Red);
+			var big = Images.Solid(256, Color.Blue);
 			byte[] dib = small.GetBmpData(), png = big.GetPngData();
 			var icon = new IconBuilder();
 			icon.Add(16, dib);
@@ -41,7 +41,7 @@ namespace PatTech.IcoNet.Tests {
 
 		[Fact]
 		public void EntriesRecordTheDepthAndPaletteSizeOfTheFrame() {
-			using var art = Images.Solid(16, Color.Red);
+			var art = Images.Solid(16, Color.Red);
 			var icon = new IconBuilder();
 			icon.Add(16, art.GetBmpData(1));
 			icon.Add(16, art.GetBmpData(8));
@@ -56,7 +56,7 @@ namespace PatTech.IcoNet.Tests {
 
 		[Fact]
 		public void FramesOfAnotherSizeAreRejected() {
-			using var art = Images.Solid(16, Color.Red);
+			var art = Images.Solid(16, Color.Red);
 			byte[] dib = art.GetBmpData(), png = art.GetPngData();
 			var icon = new IconBuilder();
 			Assert.Throws<ArgumentException>(() => icon.Add(32, dib));
@@ -66,7 +66,7 @@ namespace PatTech.IcoNet.Tests {
 
 		[Fact]
 		public void DataThatIsNotAFrameIsRejected() {
-			using var art = Images.Solid(16, Color.Red);
+			var art = Images.Solid(16, Color.Red);
 			byte[] dib = art.GetBmpData();
 			var icon = new IconBuilder();
 			Assert.Throws<ArgumentException>(() => icon.Add(16, new byte[10]));
@@ -84,14 +84,14 @@ namespace PatTech.IcoNet.Tests {
 		[InlineData(0)]
 		[InlineData(257)]
 		public void SizesOutsideTheFormatAreRejected(int size) {
-			using var art = Images.Solid(16, Color.Red);
+			var art = Images.Solid(16, Color.Red);
 			var icon = new IconBuilder();
 			Assert.Throws<ArgumentOutOfRangeException>(() => icon.Add(size, art.GetBmpData()));
 		}
 
 		[Fact]
 		public void WritesACursorWithTypeTwoAndItsHotspot() {
-			using var art = Images.Solid(32, Color.Red);
+			var art = Images.Solid(32, Color.Red);
 			var cursor = new IconBuilder(IconBuilder.IconType.CUR);
 			cursor.Add(32, art.GetBmpData(), 5, 3);
 			byte[] file = Images.Bytes(cursor);
@@ -107,7 +107,7 @@ namespace PatTech.IcoNet.Tests {
 
 		[Fact]
 		public void AnIconFrameHasNoHotspotAndACursorFrameNeedsOne() {
-			using var art = Images.Solid(16, Color.Red);
+			var art = Images.Solid(16, Color.Red);
 			byte[] dib = art.GetBmpData();
 			Assert.Throws<InvalidOperationException>(() => new IconBuilder().Add(16, dib, 1, 1));
 			Assert.Throws<InvalidOperationException>(() => new IconBuilder(IconBuilder.IconType.CUR).Add(16, dib));
@@ -120,7 +120,7 @@ namespace PatTech.IcoNet.Tests {
 
 		[Fact]
 		public void AnEntryRejectsAHotspotOutsideItsFrame() {
-			using var art = Images.Solid(16, Color.Red);
+			var art = Images.Solid(16, Color.Red);
 			byte[] dib = art.GetBmpData();
 			var cursor = new IconBuilder(IconBuilder.IconType.CUR);
 			Assert.Throws<ArgumentOutOfRangeException>(() => new IconBuilder.IconEntry(cursor, 16, dib, -1, 0));
@@ -129,7 +129,7 @@ namespace PatTech.IcoNet.Tests {
 
 		[Fact]
 		public void ACursorsPngFrameKeepsItsHotspot() {
-			using var art = Images.Solid(256, Color.Blue);
+			var art = Images.Solid(256, Color.Blue);
 			var cursor = new IconBuilder(IconBuilder.IconType.CUR);
 			cursor.Add(256, art.GetPngData(), 100, 50);
 			byte[] file = Images.Bytes(cursor);
@@ -140,7 +140,7 @@ namespace PatTech.IcoNet.Tests {
 
 		[Fact]
 		public void CursorHotspotMustLieWithinTheFrame() {
-			using var art = Images.Solid(16, Color.Red);
+			var art = Images.Solid(16, Color.Red);
 			byte[] dib = art.GetBmpData();
 			var cursor = new IconBuilder(IconBuilder.IconType.CUR);
 			Assert.Throws<ArgumentOutOfRangeException>(() => cursor.Add(16, dib, 16, 0));
@@ -150,7 +150,7 @@ namespace PatTech.IcoNet.Tests {
 
 		[Fact]
 		public void TheFrameCountIsBounded() {
-			using var dot = Images.Solid(1, Color.Black);
+			var dot = Images.Solid(1, Color.Black);
 			byte[] dib = dot.GetBmpData(1);
 			var icon = new IconBuilder();
 			for (int i = 0; i < IconBuilder.MaxFrames; ++i) {

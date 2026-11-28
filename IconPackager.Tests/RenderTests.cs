@@ -23,9 +23,7 @@ namespace PatTech.IconPackager.Tests {
 			Assert.Equal(32, icon.Frames[0].BitCount);
 			Assert.Equal(16, icon.Frames[1].Width);
 			Assert.Equal(1, icon.Frames[1].BitCount);
-			using (var frame = icon.Frames[0].ToBitmap()) {
-				Assert.Equal(Color.Red.ToArgb(), frame.GetPixel(16, 16).ToArgb());
-			}
+			Assert.Equal(Color.Red.ToArgb(), icon.Frames[0].Decode()[16, 16]);
 			Assert.False(File.Exists(ico + ".tmp"));
 
 			// Nothing changed, so nothing is rewritten.
@@ -91,10 +89,9 @@ namespace PatTech.IconPackager.Tests {
 			var project = ProjectParser.Parse(dir.Write("icons.ini", "[a.png]\n128-true=src.png\n[b.ico]\noutput=none\n32-true=src.png\n"));
 			Assert.True(project.RenderAll(Plain));
 
-			using (var image = Image.FromFile(dir.At("a.png"))) {
-				Assert.Equal(128, image.Width);
-				Assert.Equal(128, image.Height);
-			}
+			var image = ArgbImage.FromPng(File.ReadAllBytes(dir.At("a.png")));
+			Assert.Equal(128, image.Width);
+			Assert.Equal(128, image.Height);
 			Assert.False(File.Exists(dir.At("b.ico")));
 		}
 
@@ -111,9 +108,7 @@ namespace PatTech.IconPackager.Tests {
 			Assert.True(File.Exists(montage));
 			Assert.True(File.Exists(Path.Combine(dir.At("out"), "a.32-true.png")));
 			Assert.True(File.Exists(Path.Combine(dir.At("out"), "a.16-bw.png")));
-			using (var image = Image.FromFile(Path.Combine(dir.At("out"), "a.16-bw.png"))) {
-				Assert.Equal(16, image.Width);
-			}
+			Assert.Equal(16, ArgbImage.FromPng(File.ReadAllBytes(Path.Combine(dir.At("out"), "a.16-bw.png"))).Width);
 
 			var written = File.GetLastWriteTimeUtc(montage);
 			Assert.True(project.RenderAll(options));
@@ -323,15 +318,12 @@ namespace PatTech.IconPackager.Tests {
 			Assert.True(project.RenderAll(Plain));
 
 			// Without the overlay the whole frame is the base colour.
-			using (var plain = IconReader.Read(dir.At("plain.ico")).Frames[0].ToBitmap()) {
-				Assert.Equal(Color.Blue.ToArgb(), plain.GetPixel(28, 4).ToArgb());
-			}
+			Assert.Equal(Color.Blue.ToArgb(), Images.FirstFrame(dir.At("plain.ico"))[28, 4]);
 			// The overlay, half the frame at position 9, fills the top-right corner and leaves the rest base.
-			using (var badged = IconReader.Read(dir.At("badged.ico")).Frames[0].ToBitmap()) {
-				Assert.Equal(Color.Red.ToArgb(), badged.GetPixel(28, 4).ToArgb());
-				Assert.Equal(Color.Blue.ToArgb(), badged.GetPixel(4, 28).ToArgb());
-				Assert.Equal(Color.Blue.ToArgb(), badged.GetPixel(4, 4).ToArgb());
-			}
+			var badged = Images.FirstFrame(dir.At("badged.ico"));
+			Assert.Equal(Color.Red.ToArgb(), badged[28, 4]);
+			Assert.Equal(Color.Blue.ToArgb(), badged[4, 28]);
+			Assert.Equal(Color.Blue.ToArgb(), badged[4, 4]);
 		}
 
 		[Fact]
@@ -344,16 +336,58 @@ namespace PatTech.IconPackager.Tests {
 			var project = ProjectParser.Parse(dir.Write("icons.ini", "[a.ico]\n32-true=a.svg|use Box\n[b.ico]\n32-true=a.svg\n"));
 			Assert.True(project.RenderAll(Plain));
 
-			using (var box = IconReader.Read(dir.At("a.ico")).Frames[0].ToBitmap()) {
-				Assert.Equal(Color.Red.ToArgb(), box.GetPixel(2, 16).ToArgb());
-				Assert.Equal(Color.Red.ToArgb(), box.GetPixel(29, 16).ToArgb());
-			}
-			using (var page = IconReader.Read(dir.At("b.ico")).Frames[0].ToBitmap()) {
-				// The 2:1 page is fitted to the square frame, so it spans the width and leaves the top clear.
-				Assert.Equal(Color.Blue.ToArgb(), page.GetPixel(8, 16).ToArgb());
-				Assert.Equal(Color.Red.ToArgb(), page.GetPixel(24, 16).ToArgb());
-				Assert.Equal(0, page.GetPixel(16, 2).A);
-			}
+			var box = Images.FirstFrame(dir.At("a.ico"));
+			Assert.Equal(Color.Red.ToArgb(), box[2, 16]);
+			Assert.Equal(Color.Red.ToArgb(), box[29, 16]);
+			// The 2:1 page is fitted to the square frame, so it spans the width and leaves the top clear.
+			var page = Images.FirstFrame(dir.At("b.ico"));
+			Assert.Equal(Color.Blue.ToArgb(), page[8, 16]);
+			Assert.Equal(Color.Red.ToArgb(), page[24, 16]);
+			Assert.Equal(0, page[16, 2]);
+		}
+
+		[Fact]
+		public void AnElementsStrokeAndSpacerCountTowardsItsBounds() {
+			using var dir = new TempDir();
+			// A 20-unit square stroked 10 wide reaches 5 units past its geometry on each side, 30 across in all. Inside a
+			// group with a transparent 60-unit spacer, a 30-unit square takes the middle half of the frame.
+			dir.Write("a.svg",
+				"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\" viewBox=\"0 0 100 100\">" +
+				"<rect id=\"Stroked\" x=\"40\" y=\"40\" width=\"20\" height=\"20\" fill=\"#0000ff\" stroke=\"#ff0000\" stroke-width=\"10\"/>" +
+				"<g id=\"Spaced\"><rect x=\"20\" y=\"20\" width=\"60\" height=\"60\" fill=\"none\"/>" +
+				"<rect x=\"35\" y=\"35\" width=\"30\" height=\"30\" fill=\"#00ff00\"/></g></svg>");
+			var project = ProjectParser.Parse(dir.Write("icons.ini", "[a.ico]\n32-true=a.svg|use Stroked\n[b.ico]\n32-true=a.svg|use Spaced\n"));
+			Assert.True(project.RenderAll(Plain));
+
+			// The stroke reaches the frame's edge rather than being cut off by bounds that stop at the geometry.
+			var stroked = Images.FirstFrame(dir.At("a.ico"));
+			Assert.Equal(Color.Red.ToArgb(), stroked[1, 16]);
+			Assert.Equal(Color.Blue.ToArgb(), stroked[16, 16]);
+			// The spacer keeps a quarter of the frame clear on every side.
+			var spaced = Images.FirstFrame(dir.At("b.ico"));
+			Assert.Equal(0, spaced[4, 16]);
+			Assert.Equal(Color.Lime.ToArgb(), spaced[16, 16]);
+		}
+
+		[Fact]
+		public void ColourKeysAndMillimetreSnipsApply() {
+			using var dir = new TempDir();
+			var art = Images.Solid(8, Color.Red);
+			for (int y = 0; y < 8; ++y) for (int x = 0; x < 4; ++x) art[x, y] = Color.Magenta.ToArgb();
+			File.WriteAllBytes(dir.At("keyed.png"), art.GetPngData());
+			// A 20 mm by 10 mm page, blue on the left half and red on the right.
+			dir.Write("page.svg",
+				"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20mm\" height=\"10mm\" viewBox=\"0 0 200 100\">" +
+				"<rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"#0000ff\"/>" +
+				"<rect x=\"100\" y=\"0\" width=\"100\" height=\"100\" fill=\"#ff0000\"/></svg>");
+			var project = ProjectParser.Parse(dir.Write("icons.ini",
+				"[keyed.ico]\n16-true=keyed.png|mask #ff00ff\n[snip.ico]\n16-true=page.svg|snip 10mm,0,10mm,10mm\n"));
+			Assert.True(project.RenderAll(Plain));
+
+			var keyed = Images.FirstFrame(dir.At("keyed.ico"));
+			Assert.Equal(0, keyed[2, 8]);
+			Assert.Equal(Color.Red.ToArgb(), keyed[13, 8]);
+			Assert.Equal(Color.Red.ToArgb(), Images.FirstFrame(dir.At("snip.ico"))[8, 8]);
 		}
 	}
 }

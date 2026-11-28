@@ -5,8 +5,8 @@ Windows icons, cursors and animated cursors, from frames you render yourself.
 `IconBuilder` writes `.ico` and `.cur` files, `AnimatedCursorBuilder` writes `.ani` files, and `IconReader` reads
 icons and cursors back into their frames. It is the library behind the
 [PatTech.IcoNet.Pipeline](https://www.nuget.org/packages/PatTech.IcoNet.Pipeline) build step, for applications
-that produce icons at run time or in tools of their own. It targets .NET Standard 2.1 and .NET 10, and its
-namespace is `PatTech.IcoNet`.
+that produce icons at run time or in tools of their own. It targets .NET Standard 2.1 and .NET 10, runs on
+every platform, and its namespace is `PatTech.IcoNet`.
 
 ## Write an icon
 
@@ -16,24 +16,24 @@ the 256 px frame goes in as a PNG (`GetPngData`). The builder reads each frame's
 data itself.
 
 ```csharp
-using System.Drawing;
 using System.IO;
 using PatTech.IcoNet;
 
-using var source = (Bitmap)Image.FromFile("logo.png");
 var icon = new IconBuilder();
-
 foreach (var size in new[] { 16, 32, 48 }) {
-    using var frame = source.Resize(new Size(size, size));
+    var frame = ArgbImage.FromPng(File.ReadAllBytes($"logo-{size}.png"));
     icon.Add(size, frame.GetBmpData());
 }
-
-using var large = source.Resize(new Size(256, 256));
-icon.Add(256, large.GetPngData());
+icon.Add(256, File.ReadAllBytes("logo-256.png"));
 
 using var writer = new BinaryWriter(File.Create("app.ico"));
 icon.Write(writer);
 ```
+
+An `ArgbImage` holds a frame's pixels: fill it from whatever imaging library you use, or read a PNG with
+`ArgbImage.FromPng`. The library does not resize, so bring each frame at its size. On Windows the
+System.Drawing members of `BitmapExt` take a `Bitmap` directly, with `ToArgbImage` and `ToBitmap` between the
+two, and a GDI+ `Resize` and `Crop`.
 
 Frames are written in the order they are added. Sizes run from 1 to 256 pixels, and one file holds at most
 32 frames.
@@ -46,7 +46,7 @@ that show it, each for its own time in jiffies of 1/60 s if it needs one. Each s
 hotspot, so the point can move from step to step.
 
 ```csharp
-byte[] Cursor(Bitmap art, int hotX, int hotY) {
+byte[] Cursor(ArgbImage art, int hotX, int hotY) {
     var cursor = new IconBuilder(IconBuilder.IconType.CUR);
     cursor.Add(32, art.GetBmpData(), hotX, hotY);
     using var stream = new MemoryStream();
@@ -68,24 +68,20 @@ spinner.Write(aniWriter);
 ## Read an icon or cursor
 
 `IconReader.Read` takes a path, a stream or the bytes, and lists the frames in directory order, each with its
-size, depth and encoded data. `ToBitmap` decodes a frame to a 32-bit bitmap the way Windows draws it,
+size, depth and encoded data. `Decode` turns a frame into an `ArgbImage` the way Windows draws it,
 honouring the palette and the mask; pixels that would invert the screen are left transparent or painted a
 colour you choose.
 
 ```csharp
-using System.Drawing.Imaging;
-
 foreach (var frame in IconReader.Read("app.ico").Frames) {
-    using var bitmap = frame.ToBitmap();
-    bitmap.Save($"app.{frame.Width}-{frame.BitCount}.png", ImageFormat.Png);
+    File.WriteAllBytes($"app.{frame.Width}-{frame.BitCount}.png", frame.Decode().GetPngData());
 }
 ```
 
 ## Platforms
 
-`IconBuilder`, `AnimatedCursorBuilder` and `IconReader.Read` work on the bytes alone. Preparing frames with
-the `BitmapExt` extensions and decoding them with `ToBitmap` go through System.Drawing, so those run on
-Windows only.
+Everything runs on every platform, PNG included through the public-domain stb ports, except the members of
+`BitmapExt` that take or make a System.Drawing `Bitmap`, which run on Windows only.
 
 Every public member carries XML documentation, so IntelliSense describes it.
 

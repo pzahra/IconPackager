@@ -22,8 +22,23 @@ namespace PatTech.IcoNet.Tests {
 
 		[Fact]
 		public void BmpDataRejectsDepthsIconsDoNotUse() {
-			using var art = Images.Solid(4, Color.Red);
+			var art = Images.Solid(4, Color.Red);
 			Assert.Throws<ArgumentOutOfRangeException>(() => art.GetBmpData(16));
+		}
+
+		[Fact]
+		public void PngKeepsEveryPixelIncludingPartialAlpha() {
+			var art = new ArgbImage(2, 2, new[] { Color.Red.ToArgb(), Color.FromArgb(128, 0, 255, 0).ToArgb(), 0, Color.FromArgb(1, 2, 3, 4).ToArgb() });
+			Assert.Equal(art.Pixels, ArgbImage.FromPng(art.GetPngData()).Pixels);
+			Assert.Throws<System.IO.InvalidDataException>(() => ArgbImage.FromPng(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }));
+		}
+
+		[WindowsFact]
+		public void BitmapsConvertBothWaysWithoutLoss() {
+			var art = new ArgbImage(2, 2, new[] { Color.Red.ToArgb(), Color.FromArgb(77, 1, 2, 3).ToArgb(), 0, Color.Teal.ToArgb() });
+			using var bitmap = art.ToBitmap();
+			Assert.Equal(art.Pixels, bitmap.ToArgbImage().Pixels);
+			Assert.Equal(art.GetBmpData(8), bitmap.GetBmpData(8));
 		}
 	}
 }

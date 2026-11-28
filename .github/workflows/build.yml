@@ -35,7 +35,7 @@ env:
 
 jobs:
   build:
-    # Rendering uses System.Drawing, which runs only on Windows, so the tests and the packaging need a Windows runner.
+    # Packs on Windows; the cross-platform job runs the same tests on Linux and macOS.
     runs-on: windows-latest
     outputs:
       stream: ${{ steps.version.outputs.stream }}
@@ -148,9 +148,33 @@ jobs:
           name: test-results
           path: TestResults
 
+  cross-platform:
+    # Rendering runs on Linux and macOS as well, so the suite runs there too, and a release waits for it.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test
+        run: dotnet test --configuration Release --logger trx --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-results-${{ matrix.os }}
+          path: TestResults
+
   package:
     # Either tag: its one package goes to nuget.org, with a key minted for this run by Trusted Publishing.
-    needs: build
+    needs: [build, cross-platform]
     if: needs.build.outputs.stream != ''
     runs-on: ubuntu-latest
     permissions:

@@ -1,13 +1,19 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using MetadataExtractor;
+using MetadataExtractor.Formats.Bmp;
+using MetadataExtractor.Formats.Png;
+using PatTech.IcoNet;
+using SkiaSharp;
 
 namespace PatTech.IconPackager {
 	/// <summary>
 	/// Renders one frame from its source file at the frame's size: SVG through <see cref="SvgRenderer"/>,
-	/// anything else through System.Drawing, with the frame's colour keys and crop applied.
+	/// anything else through Skia, with the frame's colour keys and crop applied.
 	/// </summary>
 	static class FrameLoader {
 		/// <summary>The colours classic icon editors used to mark transparent and screen-inverting pixels.</summary>
@@ -22,23 +28,57 @@ namespace PatTech.IconPackager {
 				return Artwork.Key(SvgRenderer.Render(file, frame, size), mask, invert);
 			}
 
-			// TODO: raster loading, resizing and cropping here go through System.Drawing, which is Windows-only,
-			// as does SvgRenderer (via Svg.NET). Port the imaging layer to a cross-platform backend so the tool
-			// works in multi-platform projects. See TASKS.md.
-			using var source = (Bitmap)Image.FromFile(file);
-			var (rasterMask, rasterInvert) = ResolveKeys(frame, HasAlpha(source));
-			Rectangle? crop = frame.Crop is RectangleF mm ? Rectangle.Round(ToPixels(mm, source)) : null;
+			using var codec = SKCodec.Create(file) ?? throw new InvalidDataException($"Not a PNG or BMP image: {file}");
+			var (rasterMask, rasterInvert) = ResolveKeys(frame, codec.Info.AlphaType != SKAlphaType.Opaque);
+			Rectangle? crop = frame.Crop is RectangleF mm ? Rectangle.Round(ToPixels(mm, Resolution(file))) : null;
 			// Keys are applied to the source pixels, before scaling can blend the key colours into their
 			// neighbours, and on a 32-bit copy so every source format is handled the same way.
-			using var keyed = Artwork.Key(new Bitmap(source), rasterMask, rasterInvert);
-			return keyed.Fit(crop, size);
+			return Artwork.Key(Decode(codec, file), rasterMask, rasterInvert).Fit(crop, size);
+		}
+
+		/// <summary>A raster image's pixels, in straight alpha.</summary>
+		private static ArgbImage Decode(SKCodec codec, string file) {
+			var image = new ArgbImage(codec.Info.Width, codec.Info.Height);
+			var pin = GCHandle.Alloc(image.Pixels, GCHandleType.Pinned);
+			try {
+				var info = new SKImageInfo(image.Width, image.Height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+				var result = codec.GetPixels(info, pin.AddrOfPinnedObject());
+				if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput)) throw new InvalidDataException($"{result} decoding {file}");
+			}
+			finally {
+				pin.Free();
+			}
+			return image;
 		}
 
 		/// <summary>A region given in millimetres of the image, in its pixels. The image's own resolution says how many make up a millimetre.</summary>
-		private static RectangleF ToPixels(RectangleF mm, Bitmap image) {
-			float px = image.HorizontalResolution / 25.4f;
-			float py = image.VerticalResolution / 25.4f;
+		private static RectangleF ToPixels(RectangleF mm, (float X, float Y) dpi) {
+			float px = dpi.X / 25.4f;
+			float py = dpi.Y / 25.4f;
 			return new(mm.X * px, mm.Y * py, mm.Width * px, mm.Height * py);
+		}
+
+		/// <summary>The resolution a PNG <c>pHYs</c> chunk or a BMP header records; 96 dpi when there is none.</summary>
+		private static (float X, float Y) Resolution(string file) {
+			IReadOnlyList<MetadataExtractor.Directory> metadata;
+			try {
+				metadata = ImageMetadataReader.ReadMetadata(file);
+			}
+			catch (Exception ex) when (ex is ImageProcessingException or IOException) {
+				return (96, 96);
+			}
+			foreach (var png in metadata.OfType<PngDirectory>()) {
+				if (png.TryGetInt32(PngDirectory.TagUnitSpecifier, out int unit) && unit == 1
+					&& png.TryGetInt32(PngDirectory.TagPixelsPerUnitX, out int x) && png.TryGetInt32(PngDirectory.TagPixelsPerUnitY, out int y) && x > 0 && y > 0) {
+					return (x * 0.0254f, y * 0.0254f);
+				}
+			}
+			foreach (var bmp in metadata.OfType<BmpHeaderDirectory>()) {
+				if (bmp.TryGetInt32(BmpHeaderDirectory.TagXPixelsPerMeter, out int x) && bmp.TryGetInt32(BmpHeaderDirectory.TagYPixelsPerMeter, out int y) && x > 0 && y > 0) {
+					return (x * 0.0254f, y * 0.0254f);
+				}
+			}
+			return (96, 96);
 		}
 
 		/// <summary>
@@ -55,10 +95,5 @@ namespace PatTech.IconPackager {
 			{ IsEmpty: true } => null,
 			_ => key,
 		};
-
-		/// <summary>Whether the image can express transparency itself: an alpha channel, or a palette entry that is not opaque.</summary>
-		private static bool HasAlpha(Bitmap bmp) =>
-			Image.IsAlphaPixelFormat(bmp.PixelFormat)
-			|| (bmp.PixelFormat & PixelFormat.Indexed) != 0 && bmp.Palette.Entries.Any(c => c.A < 255);
 	}
 }

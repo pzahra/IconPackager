@@ -1,9 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
-using System.Runtime.InteropServices;
 
 namespace PatTech.IcoNet {
 	/// <summary>
@@ -12,7 +10,7 @@ namespace PatTech.IcoNet {
 	/// </summary>
 	/// <remarks>
 	/// Each frame keeps its encoded data, a PNG file or a device-independent bitmap with an AND mask, and
-	/// decodes itself to a 32-bit bitmap on request with <see cref="Frame.ToBitmap"/>. Frames are listed in
+	/// decodes itself to 32-bit pixels on request with <see cref="Frame.Decode"/>. Frames are listed in
 	/// directory order. Reading checks only the file structure; a frame that cannot be decoded throws when
 	/// it is decoded, so one bad frame does not hide the others.
 	/// </remarks>
@@ -87,7 +85,7 @@ namespace PatTech.IcoNet {
 			}
 
 			/// <summary>
-			/// Decodes the frame to a 32-bit bitmap with alpha. A PNG frame is decoded as it is. A DIB frame
+			/// Decodes the frame to 32-bit pixels with alpha. A PNG frame is decoded as it is. A DIB frame
 			/// takes its colours from the XOR bitmap and its transparency from the AND mask, except that a
 			/// 32-bit DIB with any alpha in it is blended by that alpha and the mask is ignored, as Windows
 			/// does. A pixel the mask marks transparent but whose colour is not black inverts the screen
@@ -96,16 +94,9 @@ namespace PatTech.IcoNet {
 			/// <param name="invert">The colour to paint screen-inverting pixels, or null to make them transparent.</param>
 			/// <exception cref="InvalidDataException">The DIB is truncated or its header is not valid.</exception>
 			/// <exception cref="NotSupportedException">The DIB is compressed, or of a depth other than 1, 4, 8, 16, 24 or 32.</exception>
-			public Bitmap ToBitmap(Color? invert = null) {
-				if (IsPng) {
-					using var stream = new MemoryStream(Data);
-					using var image = Image.FromStream(stream);
-					return new Bitmap(image);
-				}
-				return DecodeDib(Data, invert);
-			}
+			public ArgbImage Decode(Color? invert = null) => IsPng ? ArgbImage.FromPng(Data) : DecodeDib(Data, invert);
 
-			private static Bitmap DecodeDib(byte[] d, Color? invert) {
+			private static ArgbImage DecodeDib(byte[] d, Color? invert) {
 				if (d.Length < 40) throw new InvalidDataException("The bitmap header is truncated");
 				int headerSize = BitConverter.ToInt32(d, 0);
 				int width = BitConverter.ToInt32(d, 4);
@@ -182,17 +173,7 @@ namespace PatTech.IcoNet {
 					}
 				}
 
-				var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-				var bits = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-				try {
-					for (int y = 0; y < height; ++y) {
-						Marshal.Copy(pixels, y * width, bits.Scan0 + y * bits.Stride, width);
-					}
-				}
-				finally {
-					bitmap.UnlockBits(bits);
-				}
-				return bitmap;
+				return new ArgbImage(width, height, pixels);
 			}
 
 			private const int Opaque = unchecked((int)0xFF000000);

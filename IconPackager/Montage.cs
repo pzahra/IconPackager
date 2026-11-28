@@ -1,8 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
+using PatTech.IcoNet;
+using SkiaSharp;
 
 namespace PatTech.IconPackager {
 	/// <summary>Draws every frame of an icon on one sheet, each over a checkerboard with its size and depth beneath.</summary>
@@ -19,37 +18,38 @@ namespace PatTech.IconPackager {
 		/// the 1-bit and palette frames can be judged; larger frames are shrunk to fit. A null image, one
 		/// that failed to decode, leaves its cell empty.
 		/// </summary>
-		public static Bitmap Render(IReadOnlyList<(string Label, Bitmap? Image)> frames) {
+		public static ArgbImage Render(IReadOnlyList<(string Label, ArgbImage? Image)> frames) {
 			int columns = Math.Max(1, Math.Min(Columns, frames.Count));
 			int rows = Math.Max(1, (frames.Count + columns - 1) / columns);
-			var sheet = new Bitmap(columns * (Cell + Gap) + Gap, rows * (Cell + Gap + LabelHeight) + Gap, PixelFormat.Format32bppArgb);
-			using var g = Graphics.FromImage(sheet);
-			using var font = new Font(FontFamily.GenericSansSerif, 8);
-			using var light = new SolidBrush(Color.FromArgb(0xDC, 0xDC, 0xDC));
-			using var dark = new SolidBrush(Color.FromArgb(0xC8, 0xC8, 0xC8));
-			g.Clear(Color.White);
-			g.PixelOffsetMode = PixelOffsetMode.Half;
-
-			for (int i = 0; i < frames.Count; ++i) {
-				int x = Gap + i % columns * (Cell + Gap);
-				int y = Gap + i / columns * (Cell + Gap + LabelHeight);
-				for (int cy = 0; cy < Cell; cy += Check) {
-					for (int cx = 0; cx < Cell; cx += Check) {
-						g.FillRectangle((cx + cy) / Check % 2 == 0 ? light : dark, x + cx, y + cy, Check, Check);
+			using var font = new SKFont(SKTypeface.Default, 11);
+			using var light = new SKPaint { Color = new SKColor(0xDC, 0xDC, 0xDC) };
+			using var dark = new SKPaint { Color = new SKColor(0xC8, 0xC8, 0xC8) };
+			using var ink = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+			using var outline = new SKPaint { Color = SKColors.Black, Style = SKPaintStyle.Stroke };
+			return Skia.Draw(columns * (Cell + Gap) + Gap, rows * (Cell + Gap + LabelHeight) + Gap, g => {
+				g.Clear(SKColors.White);
+				for (int i = 0; i < frames.Count; ++i) {
+					int x = Gap + i % columns * (Cell + Gap);
+					int y = Gap + i / columns * (Cell + Gap + LabelHeight);
+					for (int cy = 0; cy < Cell; cy += Check) {
+						for (int cx = 0; cx < Cell; cx += Check) {
+							g.DrawRect(x + cx, y + cy, Check, Check, (cx + cy) / Check % 2 == 0 ? light : dark);
+						}
 					}
+					var (label, image) = frames[i];
+					if (image != null) {
+						int largest = Math.Max(image.Width, image.Height);
+						float scale = largest <= Cell ? Cell / largest : (float)Cell / largest;
+						int width = (int)(image.Width * scale), height = (int)(image.Height * scale);
+						var sampling = scale >= 1 ? new SKSamplingOptions(SKFilterMode.Nearest) : new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
+						using var shown = image.ToImage();
+						g.DrawImage(shown, SKRect.Create(x + (Cell - width) / 2, y + (Cell - height) / 2, width, height), sampling);
+					}
+					// Half a pixel in, so the one-pixel line falls on whole pixels.
+					g.DrawRect(x + 0.5f, y + 0.5f, Cell, Cell, outline);
+					g.DrawText(label, x, y + Cell + 2 - font.Metrics.Ascent, SKTextAlign.Left, font, ink);
 				}
-				var (label, image) = frames[i];
-				if (image != null) {
-					int largest = Math.Max(image.Width, image.Height);
-					float scale = largest <= Cell ? Cell / largest : (float)Cell / largest;
-					int width = (int)(image.Width * scale), height = (int)(image.Height * scale);
-					g.InterpolationMode = scale >= 1 ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
-					g.DrawImage(image, new Rectangle(x + (Cell - width) / 2, y + (Cell - height) / 2, width, height));
-				}
-				g.DrawRectangle(Pens.Black, x, y, Cell, Cell);
-				g.DrawString(label, font, Brushes.Black, x, y + Cell + 2);
-			}
-			return sheet;
+			});
 		}
 	}
 }

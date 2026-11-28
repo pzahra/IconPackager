@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
 using PatTech.IcoNet;
@@ -57,23 +56,31 @@ namespace PatTech.IconPackager.Tests {
 		}
 	}
 
+	/// <summary>A fact that runs only on Windows, for the System.Drawing conveniences.</summary>
+	sealed class WindowsFactAttribute : FactAttribute {
+		public WindowsFactAttribute() {
+			if (!OperatingSystem.IsWindows()) Skip = "Windows only";
+		}
+	}
+
 	/// <summary>Small images and icons for the tests to work on.</summary>
 	static class Images {
-		/// <summary>A square 32-bit bitmap filled with one colour.</summary>
-		public static Bitmap Solid(int size, Color colour) {
-			var bitmap = new Bitmap(size, size, PixelFormat.Format32bppArgb);
-			using var g = Graphics.FromImage(bitmap);
-			g.Clear(colour);
-			return bitmap;
+		/// <summary>A square image filled with one colour.</summary>
+		public static ArgbImage Solid(int size, Color colour) {
+			var image = new ArgbImage(size, size);
+			Array.Fill(image.Pixels, colour.ToArgb());
+			return image;
 		}
 
 		/// <summary>Writes a solid PNG into the folder and returns its path.</summary>
 		public static string WritePng(TempDir dir, string name, int size, Color colour) {
-			using var bitmap = Solid(size, colour);
 			string path = dir.At(name);
-			bitmap.Save(path, ImageFormat.Png);
+			File.WriteAllBytes(path, Solid(size, colour).GetPngData());
 			return path;
 		}
+
+		/// <summary>The first frame of an icon or cursor file, decoded.</summary>
+		public static ArgbImage FirstFrame(string path) => IconReader.Read(path).Frames[0].Decode();
 
 		/// <summary>The bytes of the icon file <paramref name="icon"/> would write.</summary>
 		public static byte[] Bytes(IconBuilder icon) {
@@ -95,7 +102,7 @@ namespace PatTech.IconPackager.Tests {
 
 		/// <summary>A one-frame 16 px cursor file with its hotspot at the top-left.</summary>
 		public static byte[] Cursor(Color colour) {
-			using var art = Solid(16, colour);
+			var art = Solid(16, colour);
 			var cursor = new IconBuilder(IconBuilder.IconType.CUR);
 			cursor.Add(16, art.GetBmpData(), 0, 0);
 			return Bytes(cursor);

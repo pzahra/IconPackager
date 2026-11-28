@@ -84,9 +84,8 @@ every build until it is fixed.
 
 ## Requirements
 
-- **Windows** on the machine that builds the icons, because rendering uses System.Drawing. Elsewhere the
-  build stops with `IP0001`. A project that also builds on Linux or macOS can condition its icon projects on
-  `$([MSBuild]::IsOSPlatform('Windows'))` and check the icon in.
+- **Windows, macOS, or Linux with glibc** (not Alpine), on x64 or Arm64. The icons come out the same on each; text in SVG artwork uses
+  the fonts installed where it builds, so convert it to paths for icons that must match everywhere.
 - **The .NET 10 SDK.** The step runs on the .NET 10 runtime whatever framework your project targets.
 
 ## More

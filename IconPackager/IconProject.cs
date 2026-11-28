@@ -103,9 +103,9 @@ namespace PatTech.IconPackager {
 			bool complete = true;
 			foreach (var ((size, depth), frame) in output.Frames) {
 				try {
-					using var artwork = FrameLoader.Load(output.LookupFolder, frame, (int)size);
+					var artwork = FrameLoader.Load(output.LookupFolder, frame, (int)size);
 					bool asPng = output.Kind == OutputKind.Png || size is IconSize.S256;
-					frames.Add(((int)size, asPng ? artwork.Image.GetPngData() : artwork.GetBmpData((int)depth), frame.Hotspot));
+					frames.Add(((int)size, asPng ? artwork.Image.EncodePng() : artwork.GetBmpData((int)depth), frame.Hotspot));
 				}
 				catch (Exception ex) {
 					Report.Error(file, frame.Line, Report.Frame, $"{output.Name}: {(int)size}px frame from {frame.File}: {ex.Message}");

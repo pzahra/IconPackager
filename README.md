@@ -21,11 +21,11 @@ Most projects want only the first. The second is there for tools that write icon
 
 ## Status
 
-Active development. Windows only, because rendering uses System.Drawing.
+Active development. Runs on Windows, Linux and macOS, rendering with SkiaSharp and Svg.Skia.
 
 Working today:
 
-- Frames from raster images (`.png`, `.bmp` and anything else System.Drawing opens), resized to each frame size.
+- Frames from `.png` and `.bmp` images, resized to each frame size.
 - Frames from `.svg` files: the whole page, one element chosen by id or Inkscape label (`use`), or a region of the page (`snip`).
 - 256 px frames stored PNG-compressed; smaller frames stored as bitmaps with a transparency mask at 1-bit
   black and white (`bw`), 8-bit palette (`pal`), 24-bit RGB (`rgb`) or 32-bit ARGB (`true`).
@@ -40,7 +40,7 @@ Working today:
 
 ## Requirements
 
-- Windows, on the machine that builds the icons
+- Windows, macOS, or Linux with glibc (not Alpine), on x64 or Arm64
 - .NET 10 SDK. The build step runs on the .NET 10 runtime whatever framework your project targets.
 - Visual Studio 2026 or VS Code, if you want an IDE
 
@@ -98,7 +98,7 @@ that reference yours. Before `CoreCompile` in every project that references it, 
   still written, but it is rebuilt and the error repeated on every build until it is fixed.
 
 Design-time builds in the IDE skip the step. Besides the tool's own `IP1xxx` errors, the build step reports
-`IP0001` when it runs off Windows and `IP0002` when the tool exits with a failure.
+`IP0002` when the tool exits with a failure.
 
 | In the project file                                                  | Effect                                                            |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -121,9 +121,8 @@ works without pinning the path.
 When one `icons.ini` is shared by several projects, `IconPackagerSections` lets each build only the
 sections it needs instead of every consumer rendering the whole file.
 
-Rendering uses System.Drawing, so the step only works on Windows and is an error elsewhere. A project
-that also builds on Linux or macOS should condition its `IconProject` items and `EnableDefaultIconProjects`
-on `$([MSBuild]::IsOSPlatform('Windows'))`, and check in the icon, or condition `ApplicationIcon` the same way.
+The icons come out the same on every platform. Text in SVG artwork is drawn with the fonts installed where
+it builds, though, so convert text to paths for icons that must match everywhere.
 
 The tool can also run by hand, for scripts outside MSBuild or for looking inside an icon. Download the zip
 from a [release](https://github.com/pzahra/IconPackager/releases), or build this repository, and run:
@@ -186,24 +185,24 @@ pixels invert the screen), and the 256 px frame goes in as a PNG (`GetPngData`).
 frame's depth and palette size from the data itself.
 
 ```csharp
-using System.Drawing;
 using System.IO;
 using PatTech.IcoNet;
 
-using var source = (Bitmap)Image.FromFile("logo.png");
 var icon = new IconBuilder();
-
 foreach (var size in new[] { 16, 32, 48 }) {
-    using var frame = source.Resize(new Size(size, size));
+    var frame = ArgbImage.FromPng(File.ReadAllBytes($"logo-{size}.png"));
     icon.Add(size, frame.GetBmpData());
 }
-
-using var large = source.Resize(new Size(256, 256));
-icon.Add(256, large.GetPngData());
+icon.Add(256, File.ReadAllBytes("logo-256.png"));
 
 using var writer = new BinaryWriter(File.Create("app.ico"));
 icon.Write(writer);
 ```
+
+An `ArgbImage` holds a frame's pixels: fill it from whatever imaging library you use, or read a PNG with
+`ArgbImage.FromPng`. The library does not resize, so bring each frame at its size. On Windows the
+System.Drawing members of `BitmapExt` take a `Bitmap` directly, with `ToArgbImage` and `ToBitmap` between the
+two, and a GDI+ `Resize` and `Crop`.
 
 Frames are written in the order they are added, and sizes run from 1 to 256 pixels. The public types
 carry XML documentation, so IntelliSense describes each member.
@@ -213,7 +212,7 @@ frame's pixels. `AnimatedCursorBuilder` then packs complete cursor files into an
 cursor once as a frame, then the steps that show it, each with its own rate in jiffies of 1/60 s if it needs one.
 
 ```csharp
-byte[] Cursor(Bitmap art, int hotX, int hotY) {
+byte[] Cursor(ArgbImage art, int hotX, int hotY) {
     var cursor = new IconBuilder(IconBuilder.IconType.CUR);
     cursor.Add(32, art.GetBmpData(), hotX, hotY);
     using var stream = new MemoryStream();
@@ -233,7 +232,7 @@ spinner.Write(aniWriter);
 ```
 
 `IconReader` goes the other way: it reads an `.ico` or `.cur` into its frames, each with its size, depth and
-encoded data, and `ToBitmap` decodes a frame to a 32-bit bitmap, honouring the palette and the transparency
+encoded data, and `Decode` turns a frame into an `ArgbImage`, honouring the palette and the transparency
 mask. Pixels that would invert the screen can be painted a colour of your choice or left transparent.
 
 ## Repository layout
@@ -243,20 +242,21 @@ mask. Pixels that would invert the screen can be painted a colour of your choice
 | `IconPackager/`                       | The command-line tool. `ProjectParser` reads project files, `IconProject` renders and writes the outputs, `FrameLoader`, `Artwork` and `SvgRenderer` produce each frame, and `IconInspector` and `Montage` picture existing icons. Its `readme.md` is the Pipeline package's page on nuget.org. |
 | `IconPackager/build/`                 | The `.props` and `.targets` the package adds to a consuming project, with `buildMultiTargeting/` for the outer build of a multi-targeting consumer. |
 | `IconPackager/Properties/project.ini` | A sample project file showing the syntax. Its assets are not included.           |
-| `IcoNet/`                             | The library: `IconBuilder` writes `.ico` and `.cur` files, `AnimatedCursorBuilder` writes `.ani` files, `IconReader` reads icons, `BitmapExt` prepares frames. Its `readme.md` is the Builder package's page on nuget.org. |
+| `IcoNet/`                             | The library: `IconBuilder` writes `.ico` and `.cur` files, `AnimatedCursorBuilder` writes `.ani` files, `IconReader` reads icons, `ArgbImage` holds a frame's pixels, `BitmapExt` encodes them. Its `readme.md` is the Builder package's page on nuget.org. |
 | `IconPackager.Tests/`                 | xunit tests for the parser, rendering, the atomic write and the library.        |
 | `Directory.Build.props`               | Author, licence and links shared by both packages.                               |
 | `Versions.props`                      | The Builder's and the Pipeline's version numbers, released apart.               |
-| `.github/workflows/build.yml`         | The GitHub Actions build: restore, build, test and pack on Windows, and release on `api/` and `tool/` tags. |
-| `docs/`                               | The project file format reference, and the design for rendering off Windows.     |
+| `.github/workflows/build.yml`         | The GitHub Actions build: build, test and pack on Windows, test on Linux and macOS, and release on `api/` and `tool/` tags. |
+| `docs/`                               | The project file format reference.                                               |
 | `eel.svg`                             | A sample Inkscape drawing with a `laughing-eel` element to try `use` on.         |
 | `icon/`                               | The project's own icon: `icon.svg`, the `icons.ini` that renders it, and the rendered `icon.png` and `icon.ico` that the packages and the tool embed. |
 
 ## Building the packages
 
 Every push to a branch and every pull request is built on GitHub Actions: a Windows runner restores, builds,
-tests and packs the solution in Release, and keeps both `.nupkg` files, the zipped tool and the test results
-with the run for download. These builds carry a CI suffix, such as `0.3.0-ci.42`, and nothing is published.
+tests and packs the solution in Release, Linux and macOS runners run the tests too, and the run keeps both
+`.nupkg` files, the zipped tool and the test results for download. These builds carry a CI suffix, such as
+`0.3.0-ci.42`, and nothing is published.
 
 The two release streams have a version number each in `Versions.props`, since the library changes less
 often than the tool: `BuilderVersion` for the library and `PipelineVersion` for the build step and the tool,

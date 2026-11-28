@@ -11,7 +11,7 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <IconPackagerToolPath Condition="'$(IconPackagerToolPath)' == ''">$(MSBuildThisFileDirectory)..\tools\net10.0\IconPackager.dll</IconPackagerToolPath>
+    <IconPackagerToolPath Condition="'$(IconPackagerToolPath)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'tools', 'net10.0', 'IconPackager.dll'))</IconPackagerToolPath>
     <!--
       Where the icons are written: obj\icons\ by default, so they stay out of source control and go with
       Clean. This path is deliberately independent of the configuration and the target framework: on a
@@ -58,10 +58,6 @@
   <Target Name="IconPackagerBuildIcons"
           BeforeTargets="CoreCompile"
           Condition="'@(IconProject)' != '' and '$(DesignTimeBuild)' != 'true'">
-
-    <Error Code="IP0001"
-           Condition="!$([MSBuild]::IsOSPlatform('Windows'))"
-           Text="IconPackager renders with System.Drawing and builds icons only on Windows. Condition the IconProject items or EnableDefaultIconProjects on $([MSBuild]::IsOSPlatform('Windows')) to skip it elsewhere." />
 
     <!-- IconPackagerSections, if set, builds only those sections (semicolon-separated) of every project file. -->
     <ItemGroup Condition="'$(IconPackagerSections)' != ''">

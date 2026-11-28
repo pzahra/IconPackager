@@ -56,15 +56,12 @@ These affect anyone using the build step, and each is a small change.
 - [ ] **Decide on path validation.** Section names and `source` accept rooted paths and `..`, so a project
   file can read and write anywhere. The docs describe absolute `source` as a feature; if that stays,
   document that output names may also leave the folder, or restrict output names to below the project file.
-- [ ] **Make rendering cross-platform.** Everything renders through System.Drawing.Common (raster loading
-  and scaling in `FrameLoader`/`BitmapExt`, the DIB pixel access in `IcoNet`, the montage in `Montage`, the
-  decode in `IconReader`) and through Svg.NET, which itself draws on System.Drawing, so the tool and library
-  run only on Windows. Decision (2026-09-19): make it multi-platform rather than declare the limitation, so
-  a multi-platform project gets a convenience, not a constraint. Approach chosen: two backends behind one
-  interface, System.Drawing on Windows (output unchanged) and SkiaSharp plus Svg.Skia elsewhere. Not
-  scheduled yet; the full design, seam, dependency and packaging impact, SVG caveat, testing and migration
-  order are in [docs/cross-platform-rendering.md](docs/cross-platform-rendering.md). `FrameLoader.cs`
-  carries the pointer TODO.
+- [x] **Make rendering cross-platform.** The tool renders with SkiaSharp and Svg.Skia on every platform,
+  Windows included (2026-11-28). The two-backend plan, keeping GDI+ on Windows for unchanged output, was
+  dropped as twice the code for a small difference in antialiasing. The library needs no imaging library at
+  all: frames are an `ArgbImage`, PNG goes through the stb ports, and only the `Bitmap` members of
+  `BitmapExt` are Windows-only. The package carries Skia's natives for Windows, macOS and glibc Linux on x64
+  and Arm64, which takes it from about 1 MB to 37 MB; musl (Alpine) is left out.
 - [x] **Apply `mask` and `invert`.** Parsed and validated since the first version, still not used when
   rendering raster frames. `IconPackager/FrameLoader.cs` and `IconPackager/Artwork.cs`.
 - [x] **Give the packages an icon.** `icon/icons.ini` renders `icon.png` and `icon.ico` from `icon/icon.svg`;

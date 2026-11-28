@@ -6,16 +6,20 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using StbImageWriteSharp;
 
 namespace PatTech.IcoNet {
 	/// <summary>
-	/// Helpers for turning <see cref="System.Drawing"/> images into icon frames for <see cref="IconBuilder"/>.
+	/// Helpers for turning images into icon frames for <see cref="IconBuilder"/>: an <see cref="ArgbImage"/> on any
+	/// platform, or a <see cref="System.Drawing"/> image on Windows.
 	/// </summary>
-	/// <remarks>Windows only: System.Drawing.Common is not supported on other platforms.</remarks>
+	/// <remarks>The System.Drawing members are Windows only, as System.Drawing.Common is; the rest run anywhere.</remarks>
 	public static class BitmapExt {
 		/// <summary>Copies a rectangle of pixels into a new 32-bit ARGB bitmap.</summary>
 		/// <param name="image">The source image.</param>
 		/// <param name="rect">The region to copy, in pixels of the source.</param>
+		[SupportedOSPlatform("windows")]
 		public static Bitmap Crop(this Image image, Rectangle rect) {
 			var nb = new Bitmap(rect.Width, rect.Height);
 			using Graphics g = Graphics.FromImage(nb);
@@ -30,6 +34,7 @@ namespace PatTech.IcoNet {
 		/// </summary>
 		/// <param name="image">The source image.</param>
 		/// <param name="size">The output size in pixels.</param>
+		[SupportedOSPlatform("windows")]
 		public static Bitmap Resize(this Image image, Size size) {
 			var nb = new Bitmap(size.Width, size.Height);
 			using Graphics g = Graphics.FromImage(nb);
@@ -45,28 +50,86 @@ namespace PatTech.IcoNet {
 			return nb;
 		}
 
-		/// <summary>Encodes the image as a complete PNG file, the format used for 256 px icon frames.</summary>
+		/// <summary>Encodes the image as a complete PNG file with GDI+, the format used for 256 px icon frames.</summary>
 		/// <param name="bmp">The frame to encode.</param>
+		[SupportedOSPlatform("windows")]
 		public static byte[] GetPngData(this Image bmp) {
 			using var stream = new MemoryStream();
 			bmp.Save(stream, ImageFormat.Png);
 			return stream.ToArray();
 		}
 
-		/// <summary>Encodes the bitmap as a 32-bit icon DIB. See <see cref="GetBmpData(Bitmap, int, Color?)"/>.</summary>
-		/// <param name="bmp">The frame, in any pixel format.</param>
-		public static byte[] GetBmpData(this Bitmap bmp) => bmp.GetBmpData(32, null);
+		/// <summary>Encodes the image as a complete 8-bit RGBA PNG file, the format used for 256 px icon frames.</summary>
+		/// <param name="image">The frame to encode.</param>
+		public static byte[] GetPngData(this ArgbImage image) {
+			var rgba = new byte[image.Pixels.Length * 4];
+			for (int i = 0; i < image.Pixels.Length; ++i) {
+				int argb = image.Pixels[i];
+				rgba[i * 4] = (byte)(argb >> 16);
+				rgba[i * 4 + 1] = (byte)(argb >> 8);
+				rgba[i * 4 + 2] = (byte)argb;
+				rgba[i * 4 + 3] = (byte)(argb >> 24);
+			}
+			using var stream = new MemoryStream();
+			new ImageWriter().WritePng(rgba, image.Width, image.Height, ColorComponents.RedGreenBlueAlpha, stream);
+			return stream.ToArray();
+		}
 
-		/// <summary>Encodes the bitmap as an icon DIB at the given depth. See <see cref="GetBmpData(Bitmap, int, Color?)"/>.</summary>
+		/// <summary>Copies a bitmap's pixels, in any pixel format, into an <see cref="ArgbImage"/>.</summary>
+		/// <param name="bmp">The bitmap to copy.</param>
+		[SupportedOSPlatform("windows")]
+		public static ArgbImage ToArgbImage(this Bitmap bmp) {
+			var image = new ArgbImage(bmp.Width, bmp.Height);
+			var data = bmp.LockBits(new Rectangle(Point.Empty, bmp.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+			try {
+				for (int y = 0; y < bmp.Height; ++y) {
+					Marshal.Copy(data.Scan0 + y * data.Stride, image.Pixels, y * bmp.Width, bmp.Width);
+				}
+			}
+			finally {
+				bmp.UnlockBits(data);
+			}
+			return image;
+		}
+
+		/// <summary>Copies an <see cref="ArgbImage"/> into a new 32-bit ARGB bitmap.</summary>
+		/// <param name="image">The pixels to copy.</param>
+		[SupportedOSPlatform("windows")]
+		public static Bitmap ToBitmap(this ArgbImage image) {
+			var bitmap = new Bitmap(image.Width, image.Height, PixelFormat.Format32bppArgb);
+			var data = bitmap.LockBits(new Rectangle(0, 0, image.Width, image.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+			try {
+				for (int y = 0; y < image.Height; ++y) {
+					Marshal.Copy(image.Pixels, y * image.Width, data.Scan0 + y * data.Stride, image.Width);
+				}
+			}
+			finally {
+				bitmap.UnlockBits(data);
+			}
+			return bitmap;
+		}
+
+		/// <summary>Encodes a bitmap as an icon DIB. See <see cref="GetBmpData(ArgbImage, int, Color?)"/>.</summary>
 		/// <param name="bmp">The frame, in any pixel format.</param>
 		/// <param name="bitCount">Bits per pixel: 1 (black and white), 4 or 8 (palette), 24 (RGB) or 32 (ARGB).</param>
-		public static byte[] GetBmpData(this Bitmap bmp, int bitCount) => bmp.GetBmpData(bitCount, null);
+		/// <param name="invert">A colour whose opaque pixels become screen-inverting pixels, or null for none.</param>
+		[SupportedOSPlatform("windows")]
+		public static byte[] GetBmpData(this Bitmap bmp, int bitCount = 32, Color? invert = null) => bmp.ToArgbImage().GetBmpData(bitCount, invert);
+
+		/// <summary>Encodes the image as a 32-bit icon DIB. See <see cref="GetBmpData(ArgbImage, int, Color?)"/>.</summary>
+		/// <param name="image">The frame's pixels.</param>
+		public static byte[] GetBmpData(this ArgbImage image) => image.GetBmpData(32, null);
+
+		/// <summary>Encodes the image as an icon DIB at the given depth. See <see cref="GetBmpData(ArgbImage, int, Color?)"/>.</summary>
+		/// <param name="image">The frame's pixels.</param>
+		/// <param name="bitCount">Bits per pixel: 1 (black and white), 4 or 8 (palette), 24 (RGB) or 32 (ARGB).</param>
+		public static byte[] GetBmpData(this ArgbImage image, int bitCount) => image.GetBmpData(bitCount, null);
 
 		/// <summary>
-		/// Encodes the bitmap as an icon DIB at the given depth: a BITMAPINFOHEADER, the colour table for
+		/// Encodes the image as an icon DIB at the given depth: a BITMAPINFOHEADER, the colour table for
 		/// palette depths, the pixel rows stored bottom-up, and a 1-bit AND mask (see <see cref="GetMask"/>).
 		/// </summary>
-		/// <param name="bmp">The frame, in any pixel format.</param>
+		/// <param name="image">The frame's pixels.</param>
 		/// <param name="bitCount">Bits per pixel: 1 (black and white), 4 or 8 (palette), 24 (RGB) or 32 (ARGB).</param>
 		/// <param name="invert">
 		/// A colour whose opaque pixels become screen-inverting pixels: set in the AND mask with a white XOR
@@ -82,12 +145,12 @@ namespace PatTech.IcoNet {
 		/// of the opaque colours weighted by how often each occurs, and pixels then take the nearest palette
 		/// colour, without dithering. Black and white is decided by luminance.
 		/// </remarks>
-		public static byte[] GetBmpData(this Bitmap bmp, int bitCount, Color? invert) {
+		public static byte[] GetBmpData(this ArgbImage image, int bitCount, Color? invert) {
 			if (bitCount != 1 && bitCount != 4 && bitCount != 8 && bitCount != 24 && bitCount != 32) {
 				throw new ArgumentOutOfRangeException(nameof(bitCount), "Bit count must be 1, 4, 8, 24 or 32");
 			}
-			int width = bmp.Width, height = bmp.Height;
-			byte[] argb = GetArgbRows(bmp);
+			int width = image.Width, height = image.Height;
+			byte[] argb = GetArgbRows(image);
 			byte opaque = bitCount == 32 ? (byte)1 : (byte)128;
 
 			// Inverting pixels join the mask and are written white; the flags say which masked pixels those are.
@@ -120,7 +183,7 @@ namespace PatTech.IcoNet {
 
 			using var stream = new MemoryStream();
 			using var writer = new BinaryWriter(stream);
-			WriteHeader(writer, bmp.Size, bitCount, pixels.Length + mask.Length);
+			WriteHeader(writer, new Size(width, height), bitCount, pixels.Length + mask.Length);
 			foreach (var colour in palette) {
 				writer.Write(colour.B);
 				writer.Write(colour.G);
@@ -160,20 +223,17 @@ namespace PatTech.IcoNet {
 		/// <summary>Bytes per row for a DIB of the given width and depth: rows are padded to 32 bits.</summary>
 		private static int RowStride(int width, int bitCount) => (width * bitCount + 31) / 32 * 4;
 
-		/// <summary>The bitmap's pixels as 32-bit BGRA rows, bottom row first, with no row padding.</summary>
-		private static byte[] GetArgbRows(Bitmap bmp) {
-			int width = bmp.Width, height = bmp.Height, rowBytes = width * 4;
-			var data = bmp.LockBits(new Rectangle(Point.Empty, bmp.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-			try {
-				var argb = new byte[rowBytes * height];
-				for (int y = 0; y < height; ++y) {
-					Marshal.Copy(data.Scan0 + y * data.Stride, argb, (height - 1 - y) * rowBytes, rowBytes);
-				}
-				return argb;
+		/// <summary>
+		/// The image's pixels as 32-bit BGRA rows, bottom row first, with no row padding: an ARGB int's bytes in
+		/// memory on the little-endian machines .NET runs on.
+		/// </summary>
+		private static byte[] GetArgbRows(ArgbImage image) {
+			int width = image.Width, height = image.Height, rowBytes = width * 4;
+			var argb = new byte[rowBytes * height];
+			for (int y = 0; y < height; ++y) {
+				Buffer.BlockCopy(image.Pixels, y * rowBytes, argb, (height - 1 - y) * rowBytes, rowBytes);
 			}
-			finally {
-				bmp.UnlockBits(data);
-			}
+			return argb;
 		}
 
 		private static void WriteHeader(BinaryWriter writer, Size size, int bitCount, int imageSize) {
@@ -330,3 +390,14 @@ namespace PatTech.IcoNet {
 		}
 	}
 }
+
+#if !NET5_0_OR_GREATER
+namespace System.Runtime.Versioning {
+	/// <summary>The .NET 5 platform attribute, declared for the .NET Standard build so the Windows-only members say so there too.</summary>
+	[AttributeUsage(AttributeTargets.All, AllowMultiple = true, Inherited = false)]
+	internal sealed class SupportedOSPlatformAttribute : Attribute {
+		public SupportedOSPlatformAttribute(string platformName) => PlatformName = platformName;
+		public string PlatformName { get; }
+	}
+}
+#endif

@@ -1,43 +1,34 @@
-﻿using System;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
+﻿using System.Drawing;
 using PatTech.IcoNet;
+using SkiaSharp;
 
 namespace PatTech.IconPackager {
 	/// <summary>
 	/// A frame's pixels, plus an optional plane that is opaque where the frame should invert the screen.
 	/// Those pixels are transparent in <see cref="Image"/>, so a PNG made from it shows nothing there.
 	/// </summary>
-	sealed class Artwork(Bitmap image, Bitmap? invert, Color invertKey) : IDisposable {
-		public Bitmap Image => image;
+	sealed class Artwork(ArgbImage image, ArgbImage? invert, Color invertKey) {
+		public ArgbImage Image => image;
 
 		/// <summary>
-		/// Applies colour keys to a 32-bit ARGB bitmap in place: pixels of the mask colour become transparent,
-		/// and pixels of the invert colour become transparent too while being recorded on a separate plane.
-		/// The bitmap is owned by the returned <see cref="Artwork"/>.
+		/// Applies colour keys to an image in place: pixels of the mask colour become transparent, and pixels of
+		/// the invert colour become transparent too while being recorded on a separate plane.
 		/// </summary>
-		public static Artwork Key(Bitmap image, Color? mask, Color? invert) {
+		public static Artwork Key(ArgbImage image, Color? mask, Color? invert) {
 			if (mask is null && invert is null) return new Artwork(image, null, default);
-			var pixels = ReadArgb(image);
+			var pixels = image.Pixels;
 			int? maskKey = mask?.ToArgb(), invertKey = invert?.ToArgb();
-			int[]? plane = invert is null ? null : new int[pixels.Length];
+			var plane = invert is null ? null : new ArgbImage(image.Width, image.Height);
 			for (int i = 0; i < pixels.Length; ++i) {
 				if (pixels[i] == maskKey) {
 					pixels[i] = 0;
 				}
 				else if (pixels[i] == invertKey) {
 					pixels[i] = 0;
-					plane![i] = unchecked((int)0xFFFFFFFF);
+					plane!.Pixels[i] = unchecked((int)0xFFFFFFFF);
 				}
 			}
-			WriteArgb(image, pixels);
-			Bitmap? planeBitmap = null;
-			if (plane is not null) {
-				planeBitmap = new Bitmap(image.Width, image.Height, PixelFormat.Format32bppArgb);
-				WriteArgb(planeBitmap, plane);
-			}
-			return new Artwork(image, planeBitmap, invert ?? default);
+			return new Artwork(image, plane, invert ?? default);
 		}
 
 		/// <summary>Crops (when <paramref name="crop"/> is given) and scales both layers to a <paramref name="size"/> square.</summary>
@@ -52,48 +43,21 @@ namespace PatTech.IconPackager {
 			return image.GetBmpData(bitCount, invertKey);
 		}
 
-		public void Dispose() {
-			image.Dispose();
-			invert?.Dispose();
-		}
-
-		private static Bitmap Fit(Bitmap bmp, Rectangle? crop, int size) {
-			if (crop is not Rectangle rect) return bmp.Resize(new(size, size));
-			using var snip = bmp.Crop(rect);
-			return snip.Resize(new(size, size));
+		/// <summary>Skia's high quality: mipmaps when shrinking, so every source pixel counts, and a cubic when enlarging.</summary>
+		private static ArgbImage Fit(ArgbImage image, Rectangle? crop, int size) {
+			using var source = image.ToImage();
+			var from = crop is Rectangle rect ? SKRect.Create(rect.X, rect.Y, rect.Width, rect.Height) : SKRect.Create(image.Width, image.Height);
+			var sampling = from.Width > size || from.Height > size
+				? new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear)
+				: new SKSamplingOptions(SKCubicResampler.Mitchell);
+			return Skia.Draw(size, size, canvas => canvas.DrawImage(source, from, SKRect.Create(size, size), sampling));
 		}
 
 		/// <summary>Sets <paramref name="target"/> to <paramref name="colour"/> wherever <paramref name="plane"/> is at least half opaque.</summary>
-		private static void Paint(Bitmap target, Bitmap plane, Color colour) {
-			var pixels = ReadArgb(target);
-			var marks = ReadArgb(plane);
+		private static void Paint(ArgbImage target, ArgbImage plane, Color colour) {
 			int argb = colour.ToArgb();
-			for (int i = 0; i < pixels.Length; ++i) {
-				if ((uint)marks[i] >> 24 >= 128) pixels[i] = argb;
-			}
-			WriteArgb(target, pixels);
-		}
-
-		/// <summary>The pixels of a 32-bit ARGB bitmap, top row first. Rows of that format are never padded, so one copy covers them all.</summary>
-		private static int[] ReadArgb(Bitmap bmp) {
-			var data = bmp.LockBits(new Rectangle(Point.Empty, bmp.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-			try {
-				var pixels = new int[bmp.Width * bmp.Height];
-				Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
-				return pixels;
-			}
-			finally {
-				bmp.UnlockBits(data);
-			}
-		}
-
-		private static void WriteArgb(Bitmap bmp, int[] pixels) {
-			var data = bmp.LockBits(new Rectangle(Point.Empty, bmp.Size), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-			try {
-				Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
-			}
-			finally {
-				bmp.UnlockBits(data);
+			for (int i = 0; i < target.Pixels.Length; ++i) {
+				if ((uint)plane.Pixels[i] >> 24 >= 128) target.Pixels[i] = argb;
 			}
 		}
 	}

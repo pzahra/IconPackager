@@ -1,9 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
-using System.Runtime.InteropServices;
 using PatTech.IcoNet;
 
 namespace PatTech.IconPackager {
@@ -33,27 +30,22 @@ namespace PatTech.IconPackager {
 			string stem = Path.GetFileNameWithoutExtension(icoFile);
 			var written = File.GetLastWriteTimeUtc(icoFile);
 
-			var frames = new List<(string Label, Bitmap? Image)>();
-			try {
-				bool ok = true;
-				for (int i = 0; i < icon.Frames.Count; ++i) {
-					var frame = icon.Frames[i];
-					try {
-						frames.Add((Label(frame), frame.ToBitmap(FrameLoader.DefaultInvert)));
-					}
-					catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or ArgumentException) {
-						Report.Error(icoFile, 0, Report.Frame, $"frame {i} ({Label(frame)}): {ex.Message}");
-						frames.Add((Label(frame), null));
-						ok = false;
-					}
+			var frames = new List<(string Label, ArgbImage? Image)>();
+			bool ok = true;
+			for (int i = 0; i < icon.Frames.Count; ++i) {
+				var frame = icon.Frames[i];
+				try {
+					frames.Add((Label(frame), frame.Decode(FrameLoader.DefaultInvert)));
 				}
-				if (montage) ok &= WriteMontage(icoFile, frames, Path.Combine(folder, stem + ".montage.png"), written);
-				if (explode) ok &= Explode(icoFile, icon, frames, folder, stem, written);
-				return ok;
+				catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or ArgumentException) {
+					Report.Error(icoFile, 0, Report.Frame, $"frame {i} ({Label(frame)}): {ex.Message}");
+					frames.Add((Label(frame), null));
+					ok = false;
+				}
 			}
-			finally {
-				foreach (var (_, image) in frames) image?.Dispose();
-			}
+			if (montage) ok &= WriteMontage(icoFile, frames, Path.Combine(folder, stem + ".montage.png"), written);
+			if (explode) ok &= Explode(icoFile, icon, frames, folder, stem, written);
+			return ok;
 		}
 
 		/// <summary>The size and depth of a frame the way a project file would write them: <c>32 pal</c>, <c>256 png</c>.</summary>
@@ -70,14 +62,14 @@ namespace PatTech.IconPackager {
 			return $"{size} {depth}";
 		}
 
-		private static bool WriteMontage(string icoFile, List<(string Label, Bitmap? Image)> frames, string path, DateTime written) {
+		private static bool WriteMontage(string icoFile, List<(string Label, ArgbImage? Image)> frames, string path, DateTime written) {
 			if (IsCurrent(path, written)) return true;
 			try {
-				using var sheet = Montage.Render(frames);
-				AtomicFile.Write(path, stream => sheet.Save(stream, ImageFormat.Png));
+				byte[] png = Montage.Render(frames).EncodePng();
+				AtomicFile.Write(path, stream => stream.Write(png));
 				return true;
 			}
-			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException) {
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
 				Report.Error(icoFile, 0, Report.Write, $"{Path.GetFileName(path)}: {ex.Message}");
 				return false;
 			}
@@ -87,7 +79,7 @@ namespace PatTech.IconPackager {
 		/// One PNG per frame. A PNG frame is written byte for byte; a DIB frame is decoded. Two frames with
 		/// the same size and depth, which a project file cannot express, are numbered.
 		/// </summary>
-		private static bool Explode(string icoFile, IconReader icon, List<(string Label, Bitmap? Image)> frames, string folder, string stem, DateTime written) {
+		private static bool Explode(string icoFile, IconReader icon, List<(string Label, ArgbImage? Image)> frames, string folder, string stem, DateTime written) {
 			var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			bool ok = true;
 			for (int i = 0; i < frames.Count; ++i) {
@@ -98,10 +90,10 @@ namespace PatTech.IconPackager {
 				if (IsCurrent(path, written)) continue;
 				try {
 					if (icon.Frames[i].IsPng) AtomicFile.Write(path, stream => stream.Write(icon.Frames[i].Data));
-					else if (image != null) AtomicFile.Write(path, stream => image.Save(stream, ImageFormat.Png));
+					else if (image != null) AtomicFile.Write(path, stream => stream.Write(image.EncodePng()));
 					else ok = false; // already reported when it failed to decode
 				}
-				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException) {
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
 					Report.Error(icoFile, 0, Report.Write, $"{name}.png: {ex.Message}");
 					ok = false;
 				}

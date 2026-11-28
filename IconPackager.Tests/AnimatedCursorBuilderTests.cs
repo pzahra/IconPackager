@@ -83,7 +83,7 @@ namespace PatTech.IcoNet.Tests {
 
 		[Fact]
 		public void RejectsWhatIsNotACursorOrAStep() {
-			using var art = Images.Solid(16, Color.Red);
+			var art = Images.Solid(16, Color.Red);
 			var icon = new IconBuilder();
 			icon.Add(16, art.GetBmpData());
 			var animation = new AnimatedCursorBuilder();
