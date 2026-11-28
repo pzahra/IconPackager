@@ -1,6 +1,6 @@
 name: Build
 
-# Every push to main and every pull request is built, tested and packed, with CI versions. Two kinds of tag release:
+# Every push to a branch and every pull request is built, tested and packed, with CI versions. Two kinds of tag release:
 #   api/1.2.3   publishes the library package, PatTech.IcoNet.Builder, to nuget.org
 #   tool/1.2.3  publishes the build-step package, PatTech.IcoNet.Pipeline, which carries the tool, and attaches
 #               the zipped tool to a GitHub release for the tag
@@ -15,7 +15,8 @@ name: Build
 # owner, this repository and this file's path (.github/workflows/build.yml). Renaming the file breaks publishing.
 on:
   push:
-    branches: [main]
+    # Every branch, so work kept off main is tested before it is merged.
+    branches: ['**']
     # Broad on purpose: a malformed release tag fails loudly in the version step instead of doing nothing.
     tags: ['api/*', 'tool/*']
   pull_request:

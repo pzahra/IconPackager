@@ -254,7 +254,7 @@ mask. Pixels that would invert the screen can be painted a colour of your choice
 
 ## Building the packages
 
-Every push to `main` and every pull request is built on GitHub Actions: a Windows runner restores, builds,
+Every push to a branch and every pull request is built on GitHub Actions: a Windows runner restores, builds,
 tests and packs the solution in Release, and keeps both `.nupkg` files, the zipped tool and the test results
 with the run for download. These builds carry a CI suffix, such as `0.3.0-ci.42`, and nothing is published.
 
