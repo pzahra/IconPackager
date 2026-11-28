@@ -74,8 +74,21 @@ namespace PatTech.IconPackager.Tests {
 			File.SetLastWriteTimeUtc(dir.At("a.png"), DateTime.UtcNow.AddMinutes(1));
 
 			using var errors = new ErrorCapture();
-			using (File.Open(ico, FileMode.Open, FileAccess.Read, FileShare.None)) {
-				Assert.False(project.RenderAll(Plain));
+			if (OperatingSystem.IsWindows()) {
+				using (File.Open(ico, FileMode.Open, FileAccess.Read, FileShare.None)) {
+					Assert.False(project.RenderAll(Plain));
+				}
+			}
+			else {
+				// Linux and macOS do not enforce sharing, so a folder that cannot be written to makes the write fail.
+				var mode = File.GetUnixFileMode(dir.Root);
+				File.SetUnixFileMode(dir.Root, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+				try {
+					Assert.False(project.RenderAll(Plain));
+				}
+				finally {
+					File.SetUnixFileMode(dir.Root, mode);
+				}
 			}
 			Assert.Contains("icons.ini(1): error IP1004:", errors.Text);
 			Assert.Equal(before, File.ReadAllBytes(ico));

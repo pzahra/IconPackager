@@ -87,8 +87,8 @@ namespace PatTech.IconPackager.Tests {
 		[InlineData("[x/a.cur]\nhot=1,1\n16-true=a.svg\n[a.cur]\nhot=1,1\n16-true=a.svg\n[s.ani]\ningredients=x\nframe=a.cur", 4)]
 		[InlineData("[a.cur]\nhot=99999999999,1\n32-true=a.svg", 2)]
 		[InlineData("[a.cur]\n32-true=a.svg|hot 99999999999,1", 2)]
-		[InlineData("[a.cur]\nhot=1,1\n16-true=a.svg\n[s.ani]\ningredients=..\\escaped\nframe=a.cur", 5)]
-		[InlineData("[a.cur]\nhot=1,1\n16-true=a.svg\n[s.ani]\ningredients=C:\\elsewhere\nframe=a.cur", 5)]
+		[InlineData("[a.cur]\nhot=1,1\n16-true=a.svg\n[s.ani]\ningredients=../escaped\nframe=a.cur", 5)]
+		[InlineData("[a.cur]\nhot=1,1\n16-true=a.svg\n[s.ani]\ningredients=/elsewhere\nframe=a.cur", 5)]
 		public void BadLinesAreParseErrorsAtTheirLine(string text, int line) {
 			Assert.Equal(line, Error(text).Line);
 		}
