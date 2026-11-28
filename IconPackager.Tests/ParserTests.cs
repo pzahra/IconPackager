@@ -71,8 +71,20 @@ namespace PatTech.IconPackager.Tests {
 		[InlineData("[a.cur]\n32-true=a.svg|use M", 1)]
 		[InlineData("[a.cur]\nhot=5,x\n32-true=a.svg", 2)]
 		[InlineData("[a.cur]\nhot=40,2\n32-true=a.svg|use M", 1)]
+		[InlineData("[a.ico]\n32-true=a.png|hot 3,3", 2)]
+		[InlineData("[a.cur]\nhot=1,1\n16-true=a.svg|hot 16,2", 3)]
+		[InlineData("[a.cur]\n32-true=a.svg|hot 3,3\n16-true=a.svg", 1)]
 		public void BadLinesAreParseErrorsAtTheirLine(string text, int line) {
 			Assert.Equal(line, Error(text).Line);
+		}
+
+		[Fact]
+		public void CursorFramesMayCarryTheirOwnHotspotInsteadOfTheSections() {
+			using var dir = new TempDir();
+			var output = Parse(dir, "[wand.cur]\n32-true=w.svg|use Wand|hot 24,4\n16-true=w.svg|use Sparkle|hot 7,7\n").Outputs.Single();
+			Assert.Null(output.Hotspot);
+			Assert.Equal(new Point(24, 4), output.Frames[(IconSize.S32, IconDepth.True)].Hotspot);
+			Assert.Equal(new Point(7, 7), output.Frames[(IconSize.S16, IconDepth.True)].Hotspot);
 		}
 
 		[Fact]

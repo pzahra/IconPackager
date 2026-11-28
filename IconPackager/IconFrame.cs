@@ -17,6 +17,8 @@ namespace PatTech.IconPackager {
 		public Color? Invert { get; set; }
 		/// <summary>SVG elements laid over the base art, in the order written. Empty when none.</summary>
 		public List<IconOverlay> Overlays { get; } = [];
+		/// <summary>This frame's cursor hotspot in its own pixels, for art that differs by size. Null scales the section's <c>hot=</c>.</summary>
+		public Point? Hotspot { get; set; }
 	}
 
 	/// <summary>An SVG element drawn over the base art, scaled into a box and anchored to the frame.</summary>

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using PatTech.IcoNet;
@@ -46,13 +47,13 @@ namespace PatTech.IconPackager {
 					continue;
 				}
 
-				var frames = new List<(int Size, byte[] Data)>();
+				var frames = new List<(int Size, byte[] Data, Point? Hot)>();
 				bool complete = true;
 				foreach (var ((size, depth), frame) in output.Frames) {
 					try {
 						using var artwork = FrameLoader.Load(output.LookupFolder, frame, (int)size);
 						bool asPng = output.Kind == OutputKind.Png || size is IconSize.S256;
-						frames.Add(((int)size, asPng ? artwork.Image.GetPngData() : artwork.GetBmpData((int)depth)));
+						frames.Add(((int)size, asPng ? artwork.Image.GetPngData() : artwork.GetBmpData((int)depth), frame.Hotspot));
 					}
 					catch (Exception ex) {
 						Report.Error(file, frame.Line, Report.Frame, $"{output.Name}: {(int)size}px frame from {frame.File}: {ex.Message}");
@@ -82,7 +83,7 @@ namespace PatTech.IconPackager {
 		}
 
 		/// <summary>Writes the output file, all or nothing: the single PNG, or the frames assembled into an icon or cursor.</summary>
-		private static void Write(IconDef output, List<(int Size, byte[] Data)> frames) {
+		private static void Write(IconDef output, List<(int Size, byte[] Data, Point? Hot)> frames) {
 			AtomicFile.Write(output.DestFile, stream => {
 				if (output.Kind == OutputKind.Png) {
 					stream.Write(frames[0].Data);
@@ -90,15 +91,18 @@ namespace PatTech.IconPackager {
 				}
 				var builder = new IconBuilder(output.Kind == OutputKind.Cursor ? IconBuilder.IconType.CUR : IconBuilder.IconType.ICO);
 				if (output.Kind == OutputKind.Cursor) {
-					// The hotspot is given in pixels of the largest frame; each frame scales it to its own size.
-					int largest = frames.Max(f => f.Size);
-					var hot = output.Hotspot!.Value;
-					foreach (var (size, data) in frames) {
-						builder.Add(size, data, Scale(hot.X, size, largest), Scale(hot.Y, size, largest));
+					// A frame's own hot is used as written. Otherwise the section's hot=, given in pixels of the largest
+					// frame the section defines, is scaled to the frame; the parser has made sure one of the two exists.
+					int largest = output.Frames.Keys.Max(k => (int)k.Item1);
+					foreach (var (size, data, own) in frames) {
+						var hot = own ?? new Point(
+							Scale(output.Hotspot!.Value.X, size, largest),
+							Scale(output.Hotspot!.Value.Y, size, largest));
+						builder.Add(size, data, hot.X, hot.Y);
 					}
 				}
 				else {
-					foreach (var (size, data) in frames) {
+					foreach (var (size, data, _) in frames) {
 						builder.Add(size, data);
 					}
 				}

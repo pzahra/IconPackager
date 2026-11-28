@@ -64,7 +64,7 @@ option names are matched without regard to case; values keep theirs.
 |---|---|---|
 | `source` | folder | Where the section's frame files are looked up. Relative to the project file, or absolute. Each section starts at the project file's folder, and repeating `source` appends to the previous folder rather than replacing it. |
 | `output` | `newest`, `overwrite` or `none` | When the output is built. See below. The default is `newest`. |
-| `hot` | `x,y` | The cursor hotspot, in whole pixels. Required for a `[name.cur]` section and a parse error in any other. See below. |
+| `hot` | `x,y` | The cursor hotspot, in whole pixels. Required for a `[name.cur]` section unless every frame has its own `hot`, and a parse error in any other. See below. |
 | `pack` | frame | A 256 × 256 frame, stored PNG-compressed. Equivalent to `256-true`. |
 | `<size>-<depth>` | frame | One frame. `size` is 16, 20, 24, 32, 40, 48, 64, 128 or 256 for an icon or cursor; a `.png` output may be larger, such as 512. `depth` is `bw`, `pal`, `rgb` or `true`. |
 
@@ -94,12 +94,25 @@ hot=3,2
 16-true=arrow.svg|use Pointer
 ```
 
-- `hot=x,y` gives the hotspot in whole pixels, measured in the largest frame. It is required for a cursor
-  and rejected for an icon or a PNG. A hotspot outside the largest frame is a parse error.
+- `hot=x,y` gives the hotspot in whole pixels, measured in the largest frame. It is rejected for an icon or
+  a PNG. A hotspot outside the largest frame is a parse error.
 - When a cursor holds several sizes, the hotspot is scaled to each frame and kept inside it, so a hotspot
   of `3,2` in a 32 px frame becomes `1,1` in a 16 px frame. For a single-size cursor it is used as written.
+- A frame can give its own hotspot with the `hot x,y` option, in that frame's own pixels. It is used as
+  written, not scaled, which is what a smaller frame with different art needs. Windows applies the hotspot
+  of whichever frame it picks for the pointer size.
+- The section's `hot=` is the default for frames without their own, so it may be left out when every frame
+  has one; otherwise it is required. A frame hotspot outside its frame is a parse error.
 - Frames, depths and the `use`, `snip`, `mask`, `invert` and `overlay` options all work as they do for an
   icon. The 256 px frame is stored PNG-compressed, which Windows reads from Vista on.
+
+A wand whose small frame is just the sparkle, so the point moves:
+
+```ini
+[wand.cur]
+32-true=wand.svg|use Wand|hot 24,4
+16-true=wand.svg|use Sparkle|hot 7,7
+```
 
 Frames are written to the icon in the order they appear. Size and depth together identify a frame: a
 second line with the same size and depth replaces the first, while two depths at the same size give two

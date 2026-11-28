@@ -20,7 +20,7 @@ namespace PatTech.IconPackager {
 		static readonly Regex rxIcoProp = new(@"^(source|output|hot|pack|(16|20|24|32|40|48|64|128|256|512)-(bw|pal|rgb|true))\s*=\s*(.*)$", RegexOptions.IgnoreCase);
 		static readonly Regex rxHot = new(@"^(\d+)\s*,\s*(\d+)$");
 		// file|param value|param value...  Values run to the next '|' so element names may contain spaces.
-		static readonly Regex rxIcoParam = new(@"^([^|]+?)\s*(?:\|\s*(use|snip|mask|invert|overlay)\s+([^|]+?)\s*)*$", RegexOptions.IgnoreCase);
+		static readonly Regex rxIcoParam = new(@"^([^|]+?)\s*(?:\|\s*(use|snip|mask|invert|overlay|hot)\s+([^|]+?)\s*)*$", RegexOptions.IgnoreCase);
 		static readonly Regex rxCrop = new(@"^(?:(\d+(?:\.\d+)?)(|mm|in|px)(?:[, ]+|$)){4}$");
 		// An overlay value: an element name, then a numpad position 1-9, then an optional size percent. The
 		// element match is greedy so a name that ends in a number keeps it, and the position is the last digit.
@@ -63,7 +63,7 @@ namespace PatTech.IconPackager {
 					continue;
 				}
 				// Only a section can open the file, so anything else here is a heading that did not parse.
-				if (ico is null) throw new IconProjectParseError("Parse Error: expected a [name.ico] or [name.png] section: " + line, lineNo);
+				if (ico is null) throw new IconProjectParseError("Parse Error: expected a [name.ico], [name.cur] or [name.png] section: " + line, lineNo);
 
 				var prop = rxIcoProp.Match(line);
 				if (!prop.Success) {
@@ -99,6 +99,15 @@ namespace PatTech.IconPackager {
 					throw new IconProjectParseError("Parse Error: an icon or cursor frame cannot exceed 256 px: " + line, lineNo);
 				}
 				var frame = ParseFrame(v, lineNo);
+				// A frame's own hotspot is in that frame's pixels, for art that differs by size.
+				if (frame.Hotspot is Point own) {
+					if (ico.Kind != OutputKind.Cursor) {
+						throw new IconProjectParseError("Parse Error: hot is only for a .cur output: " + line, lineNo);
+					}
+					if (own.X >= (int)size || own.Y >= (int)size) {
+						throw new IconProjectParseError($"Parse Error: hotspot {own.X},{own.Y} lies outside the {(int)size}px frame: {line}", lineNo);
+					}
+				}
 				if (ico.Kind == OutputKind.Png && ico.Frames.Count > 0) {
 					// A PNG holds one image, so a second size has nowhere to go; a later line at the same size,
 					// whatever its depth, replaces the earlier one, since the depth does not reach the file.
@@ -111,10 +120,13 @@ namespace PatTech.IconPackager {
 			}
 			foreach (var output in outputs) {
 				if (output.Kind != OutputKind.Cursor) continue;
+				// The section's hot= is the default for frames without their own, so it is needed unless every frame has one.
 				if (output.Hotspot is null) {
-					throw new IconProjectParseError("Parse Error: a .cur output needs a hot=x,y hotspot: " + output.Name, output.Line);
+					if (output.Frames.Count == 0 || output.Frames.Values.Any(f => f.Hotspot is null)) {
+						throw new IconProjectParseError("Parse Error: a .cur output needs a hot=x,y hotspot, or a hot on every frame: " + output.Name, output.Line);
+					}
 				}
-				if (output.Frames.Count > 0) {
+				else if (output.Frames.Count > 0) {
 					int largest = output.Frames.Keys.Max(k => (int)k.Item1);
 					var hot = output.Hotspot.Value;
 					if (hot.X >= largest || hot.Y >= largest) {
@@ -185,6 +197,9 @@ namespace PatTech.IconPackager {
 						break;
 					case "overlay":
 						frame.Overlays.Add(ParseOverlay(val, lineNo));
+						break;
+					case "hot":
+						frame.Hotspot = ParseHot(val, lineNo);
 						break;
 				}
 			}

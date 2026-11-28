@@ -142,7 +142,7 @@ A project file has one section per output file: `[name.ico]` for an icon, `[name
 | ---------------------- | ---------------------------------------------------------------------------------------------- |
 | `source=folder`        | Folder the frame files are looked up in, relative to the project file.                         |
 | `output=policy`        | When to build the output: `newest` (the default) when it is missing or a source or the project file is newer, `overwrite` every run, `none` skips the section. |
-| `hot=x,y`              | The cursor hotspot, in pixels of the largest frame. Required for a `.cur`, not allowed elsewhere. |
+| `hot=x,y`              | The cursor hotspot, in pixels of the largest frame, scaled to smaller frames. Required for a `.cur` unless every frame has its own `hot`; not allowed elsewhere. |
 | `pack=frame`           | A 256 px frame, stored PNG-compressed.                                                         |
 | `<size>-<depth>=frame` | A frame of that size. Sizes: 16, 20, 24, 32, 40, 48, 64, 128, 256 for an icon or cursor; a `.png` output may go larger, such as 512. Depths: `bw`, `pal`, `rgb`, `true`. |
 
@@ -155,6 +155,7 @@ A frame is a file name followed by options separated by `|`:
 | `mask`   | `old.bmp\|mask #ff00ff`           | Colour drawn as transparent. Defaults to magenta for artwork without an alpha channel; `none` disables it. |
 | `invert` | `old.bmp\|invert #008080`         | Colour drawn as screen-inverting pixels at `bw`, `pal` and `rgb`. Defaults to teal for artwork without an alpha channel; `none` disables it. |
 | `overlay`| `app.svg\|use Pool\|overlay Badge 9` | Draw another SVG element over the frame, scaled into a box at a numpad position (7 top-left to 3 bottom-right, 5 centre). An optional percent sets its size; the default is 42, and `5 100` fills the frame. |
+| `hot`    | `wand.svg\|use Sparkle\|hot 7,7`  | A cursor frame's own hotspot, in that frame's pixels, used as written instead of the section's scaled `hot=`. For art that differs by size. |
 
 The full format, including rendering rules and error behaviour, is in
 [docs/project-format.md](https://github.com/pzahra/IconPackager/blob/main/docs/project-format.md).

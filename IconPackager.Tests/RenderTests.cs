@@ -150,6 +150,22 @@ namespace PatTech.IconPackager.Tests {
 		}
 
 		[Fact]
+		public void ACursorFramesOwnHotspotIsWrittenAsGivenNotScaled() {
+			using var dir = new TempDir();
+			Images.WritePng(dir, "a.png", 32, Color.Red);
+			var project = ProjectParser.Parse(dir.Write("icons.ini", "[wand.cur]\nhot=24,4\n32-true=a.png\n16-true=a.png|hot 7,7\n"));
+			Assert.True(project.RenderAll(Plain));
+
+			byte[] cur = File.ReadAllBytes(dir.At("wand.cur"));
+			Assert.Equal(32, cur[6]);                        // the 32 px frame takes the section's hot= as given
+			Assert.Equal(24, BitConverter.ToInt16(cur, 10));
+			Assert.Equal(4, BitConverter.ToInt16(cur, 12));
+			Assert.Equal(16, cur[22]);                       // the 16 px frame keeps its own, not the scaled 12,2
+			Assert.Equal(7, BitConverter.ToInt16(cur, 26));
+			Assert.Equal(7, BitConverter.ToInt16(cur, 28));
+		}
+
+		[Fact]
 		public void OverlayIsCompositedOverTheBaseAtItsAnchor() {
 			using var dir = new TempDir();
 			dir.Write("a.svg",
