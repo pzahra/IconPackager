@@ -1,6 +1,8 @@
 # IconPackager
 
 [![Build](https://github.com/pzahra/IconPackager/actions/workflows/build.yml/badge.svg)](https://github.com/pzahra/IconPackager/actions/workflows/build.yml)
+[![PatTech.IcoNet.Pipeline](https://img.shields.io/nuget/v/PatTech.IcoNet.Pipeline?label=PatTech.IcoNet.Pipeline)](https://www.nuget.org/packages/PatTech.IcoNet.Pipeline)
+[![PatTech.IcoNet.Builder](https://img.shields.io/nuget/v/PatTech.IcoNet.Builder?label=PatTech.IcoNet.Builder)](https://www.nuget.org/packages/PatTech.IcoNet.Builder)
 
 IconPackager turns PNG, BMP and SVG artwork into multi-resolution Windows icons (`.ico`), cursors (`.cur`)
 and animated cursors (`.ani`) at whatever sizes you ask for, driven by a short text project file so that it
